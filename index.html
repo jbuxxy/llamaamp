@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#090A0B" id="theme-color" />
+    <script>
+      // Resolve System/Dark/Light before first paint (no flash)
+      (function () {
+        var t = 'system';
+        try { t = (JSON.parse(localStorage.getItem('llamaamp-settings') || '{}').state || {}).theme || 'system'; } catch (e) {}
+        var r = t === 'system' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : t;
+        document.documentElement.setAttribute('data-theme', r);
+        document.querySelector('#theme-color').setAttribute('content', r === 'light' ? '#F4F7F5' : '#090A0B');
+        if (/\bTesla\b/i.test(navigator.userAgent)) document.documentElement.classList.add('tesla');
+      })();
+    </script>
+    <meta name="description" content="LlamaAmp — the DJ Llama player and collaborative jukebox for your Plex music." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <!-- "default" (not black / black-translucent): iOS gives the installed app a
+         normal status bar that pushes the page down instead of drawing it as a
+         blurred overlay on top of the header. Same fix DJ Llama shipped. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="LlamaAmp" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=mint" />
+    <!-- high-res square icon for link previews (Apple TN3156: ≥108px) -->
+    <link rel="icon" type="image/png" sizes="512x512" href="/icons/icon-512.png?v=mint" />
+    <link rel="icon" href="/icons/favicon-64.png?v=mint" type="image/png" />
+    <!--og-->
+    <title>LlamaAmp</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/web/main.tsx"></script>
+  </body>
+</html>

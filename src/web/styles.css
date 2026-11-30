@@ -1,0 +1,291 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+/* Phones in landscape (and other short screens): compact Drive / player chrome */
+@custom-variant short (@media (max-height: 560px));
+
+@font-face {
+  font-family: "Bebas Neue";
+  src: url("/fonts/BebasNeue-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+
+:root {
+  /* Brand Accents */
+  --color-brand-primary: #22C55E;       /* DJ Llama Grass Green */
+  --color-brand-glow: #4ADE80;          /* Electric Lime / High-state VU */
+  --color-brand-muted: #14532D;         /* Deep Forest Surface Fills */
+  --color-brand-surface: rgba(34, 197, 94, 0.08);
+
+  /* Tesla Lighting Mode Sync Palettes */
+  --tesla-ice-blue: #38BDF8;
+  --tesla-deep-red: #E11D48;
+  --tesla-amber: #FDE047;
+  --tesla-purple: #A855F7;
+  --tesla-pure-white: #F8FAFC;
+
+  /* Neutrals & Dark Surfaces */
+  --color-bg-base: #090A0B;
+  --color-bg-surface: #14171A;
+  --color-bg-elevated: #1E2328;
+  --color-border-subtle: #272E35;
+
+  /* Text & Readability */
+  --color-text-primary: #FFFFFF;
+  --color-text-secondary: #94A3B8;
+  --color-text-muted: #64748B;
+
+  /* Motion & Spring Dynamics */
+  --ease-spring: cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  --ease-smooth: cubic-bezier(0.4, 0.0, 0.2, 1);
+  --transition-fast: 150ms var(--ease-smooth);
+  --transition-normal: 250ms var(--ease-smooth);
+
+  /* Live ambient color (space-separated RGB) — driven by album art, a car preset, or LED mode */
+  --amb: 34 197 94;
+  --amb2: 74 222 128;
+  --bass: 0;
+
+  color-scheme: dark;
+}
+
+
+/* ---------- Light theme (explicit, or System when the OS prefers light) ---------- */
+:root[data-theme="light"] {
+  --color-brand-primary: #16A34A;
+  --color-brand-glow: #22C55E;
+  --color-brand-muted: #DCFCE7;
+  --color-brand-surface: rgba(22, 163, 74, 0.10);
+  --color-bg-base: #F4F7F5;
+  --color-bg-surface: #FFFFFF;
+  --color-bg-elevated: #EAF0EC;
+  --color-border-subtle: #D7E0DA;
+  --color-text-primary: #0B0F0D;
+  --color-text-secondary: #475569;
+  --color-text-muted: #64748B;
+  --glow-strength: 0.55;
+  color-scheme: light;
+}
+:root { --glow-strength: 1; }
+
+@theme inline {
+  --font-display: "Bebas Neue", "Impact", sans-serif;
+  --font-sans: "Inter Variable", "Inter", system-ui, sans-serif;
+
+  --color-brand: var(--color-brand-primary);
+  --color-brand-glow: var(--color-brand-glow);
+  --color-brand-muted: var(--color-brand-muted);
+  --color-brand-surface: var(--color-brand-surface);
+  --color-canvas: var(--color-bg-base);
+  --color-surface: var(--color-bg-surface);
+  --color-elevated: var(--color-bg-elevated);
+  --color-line: var(--color-border-subtle);
+  --color-fg: var(--color-text-primary);
+  --color-fg-2: var(--color-text-secondary);
+  --color-fg-3: var(--color-text-muted);
+  --color-amb: rgb(var(--amb));
+  --color-amb2: rgb(var(--amb2));
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--color-bg-base);
+  color: var(--color-text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+
+/* iOS zooms the page when a focused field's text is under 16px (and doesn't zoom back) */
+@media (pointer: coarse) { input, select, textarea { font-size: max(16px, 1em); } }
+
+.font-display { letter-spacing: 0.06em; text-transform: uppercase; line-height: 1; }
+/* A one-line clipped heading needs room for emoji and accents, or `overflow: hidden` slices them off */
+.font-display.truncate { line-height: 1.25; }
+.wordmark { font-family: var(--font-display); letter-spacing: 0.08em; }
+
+/* Thin dark scrollbars */
+* { scrollbar-width: thin; scrollbar-color: var(--color-border-subtle) transparent; }
+
+/* Range inputs (scrubber, faders, EQ) */
+input[type="range"].fader {
+  -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; height: 20px;
+}
+input[type="range"].fader::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 4px;
+  background: linear-gradient(to right, rgb(var(--amb)) var(--fill, 0%), var(--color-border-subtle) var(--fill, 0%));
+}
+input[type="range"].fader::-moz-range-track { height: 4px; border-radius: 4px; background: var(--color-border-subtle); }
+input[type="range"].fader::-moz-range-progress { height: 4px; border-radius: 4px; background: rgb(var(--amb)); }
+input[type="range"].fader::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; margin-top: -5px;
+  background: #fff; box-shadow: 0 0 0 3px rgb(var(--amb) / 0.35); transition: transform var(--transition-fast);
+}
+input[type="range"].fader::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; }
+input[type="range"].fader:active::-webkit-slider-thumb { transform: scale(1.25); }
+
+/* Vertical EQ sliders */
+input[type="range"].eq { writing-mode: vertical-lr; direction: rtl; width: 20px; height: 120px; }
+input[type="range"].eq::-webkit-slider-runnable-track {
+  width: 4px; height: auto;
+  background: linear-gradient(to top, var(--color-border-subtle) 0%, var(--color-border-subtle) 100%);
+}
+input[type="range"].eq::-webkit-slider-thumb { margin-top: 0; margin-left: -5px; }
+
+/* Tesla & coarse pointers: bigger hit targets */
+@media (pointer: coarse) {
+  .touch-lg { min-height: 52px; min-width: 52px; }
+}
+html.tesla { font-size: 17px; }
+html.layout-drive { font-size: 20px; }
+.safe-b { padding-bottom: env(safe-area-inset-bottom); }
+/* Top edges on iPhone: iOS blurs/tints a sliver of whatever sits right at the
+   safe-area boundary (same issue + fix as DJ Llama), so content clears it by
+   an extra 14px. Put it on a WRAPPER (the shell's header/main), never on an
+   element that also sets its own top padding: the page's pt-* then adds on top. */
+.safe-t { padding-top: calc(env(safe-area-inset-top) + 14px); }
+/* Solid app-coloured band under the status bar so nothing (ambient glow,
+   scrolling content) shows — and gets blurred — through it. Zero-height
+   anywhere without a top inset. */
+.status-band {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 95; pointer-events: none;
+  height: env(safe-area-inset-top);
+  background: var(--color-bg-base);
+}
+/* Sideways phones: clear the notch, but never sit flush to the edge. The minimum
+   comes from --pad-x (default 14px) — set that instead of px-* on the same element. */
+.safe-x {
+  padding-left: max(env(safe-area-inset-left), var(--pad-x, 14px));
+  padding-right: max(env(safe-area-inset-right), var(--pad-x, 14px));
+}
+
+/* ---- Beat-reactive effects: GPU-friendly by design ----
+   AmbientDriver writes --bass / --beat each frame ONLY on .bass-fx elements (not :root, which would restyle the
+   whole page 60×/s). Everything that reacts animates just opacity / transform, which the GPU composites without
+   repainting; the gradients and shadows themselves are painted once (and again only when the art colour changes). */
+
+/* Any-color slider in the ambient popup */
+.hue-slider { appearance: none; display: block; width: 100%; height: 16px; border-radius: 8px; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.hue-slider::-webkit-slider-thumb { appearance: none; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 6px rgb(0 0 0 / 0.5); }
+.hue-slider::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: #fff; }
+
+/* The player's ambient button or Settings turned the glow off */
+[data-ambient='off'] :is(.ambient-glow, .drive-glow, .bass-glow, .glow-canvas) { display: none; }
+
+/* Ambient edge-bleed glow (Mode 1/2): soft corner washes; the bass brightens and swells it */
+.ambient-glow {
+  position: fixed; inset: -10%; pointer-events: none; z-index: 0;
+  background:
+    radial-gradient(60% 45% at 0% 100%, rgb(var(--amb) / calc(0.5 * var(--glow-strength))), transparent 80%),
+    radial-gradient(60% 45% at 100% 0%, rgb(var(--amb2) / calc(0.4 * var(--glow-strength))), transparent 80%),
+    radial-gradient(40% 30% at 100% 100%, rgb(var(--amb) / calc(0.33 * var(--glow-strength))), transparent 80%);
+  opacity: calc((0.45 + var(--bass, 0) * 0.55) * var(--amb-level, 1));
+  transform: scale(calc(1 + var(--bass, 0) * 0.08));
+  will-change: opacity, transform;
+}
+/* Lava Lamp and Aurora (see audio/glowScene.ts): the worker paints the shapes, and the kick moves brightness and size
+   here, at full frame rate on the compositor, so the pulse is as tight as the border's. */
+.glow-canvas {
+  position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0;
+  opacity: calc((0.4 + min(1, calc(var(--bass, 0) * 0.9 + var(--beat, 0) * 0.35)) * 0.6) * var(--amb-level, 1) * var(--glow-strength));
+  transform: scale(calc(1 + var(--bass, 0) * 0.03));
+  will-change: opacity, transform;
+}
+/* Outside Drive it sits quietly behind the page, with the same beat at a much smaller size */
+.glow-subtle .glow-canvas {
+  opacity: calc((0.16 + min(1, calc(var(--bass, 0) * 0.9 + var(--beat, 0) * 0.35)) * 0.16) * var(--amb-level, 1) * var(--glow-strength));
+  transform: scale(calc(1 + var(--bass, 0) * 0.01));
+}
+/* Bass halo behind covers and play buttons (see BassGlow) */
+.bass-glow {
+  position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 var(--glow-r, 80px) var(--glow-s, 8px) rgb(var(--amb) / var(--glow-a, 0.5));
+  opacity: calc((0.3 + var(--bass, 0) * 0.7) * var(--amb-level, 1));
+  will-change: opacity;
+}
+.bass-scale { transform: scale(calc(1 + var(--bass, 0) * 0.0375 * var(--llama-bounce, 1))); will-change: transform; }
+/* Drive: lit like a car's ambient strip, but soft: a thick band of the art's colour that's brightest at the very
+   edge and fades smoothly into the background (no hard line). The steady glow is painted once; a brighter copy on
+   top fades in with the bass and flashes on beats, so the brightness moves but it never reaches further in.
+   Behind it, two faint colour blobs drift slowly so the screen isn't flat. */
+.drive-glow {
+  position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+  opacity: var(--amb-level, 1);
+  box-shadow:
+    inset 0 0 28px 4px rgb(var(--amb) / 0.45),
+    inset 0 0 90px 14px rgb(var(--amb) / 0.22),
+    inset 0 0 180px 24px rgb(var(--amb) / 0.08);
+}
+.drive-glow-pulse {
+  position: absolute; inset: 0; z-index: 1;
+  box-shadow:
+    inset 0 0 30px 8px rgb(var(--amb) / 0.95),
+    inset 0 0 95px 22px rgb(var(--amb) / 0.6),
+    inset 0 0 170px 30px rgb(var(--amb) / 0.22);
+  /* --bass is the kick pulse (0..1, jumps on each hit and decays); beats add a flash on top */
+  opacity: min(1, calc(var(--bass, 0) * 0.9 + var(--beat, 0) * 0.35));
+  will-change: opacity;
+}
+/* no blur filter: closest-side gradients are already soft, and a moving blurred layer costs the GPU every frame */
+.drive-glow::before, .drive-glow::after {
+  content: ''; position: absolute; border-radius: 50%; will-change: translate;
+}
+.drive-glow::before {
+  width: 80%; height: 100%; left: -15%; top: 5%;
+  background: radial-gradient(closest-side, rgb(var(--amb) / 0.24), rgb(var(--amb) / 0.08) 55%, transparent);
+  animation: glow-drift-a 22s ease-in-out infinite alternate;
+}
+.drive-glow::after {
+  width: 70%; height: 90%; right: -17%; top: -20%;
+  background: radial-gradient(closest-side, rgb(var(--amb2) / 0.2), rgb(var(--amb2) / 0.07) 55%, transparent);
+  animation: glow-drift-b 28s ease-in-out infinite alternate;
+}
+@keyframes glow-drift-a { from { translate: 0 0; } to { translate: 18% -12%; } }
+@keyframes glow-drift-b { from { translate: 0 0; } to { translate: -16% 20%; } }
+@media (prefers-reduced-motion: reduce) { .drive-glow::before, .drive-glow::after { animation: none; } }
+
+@keyframes eq-bounce { 0%,100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+@keyframes preview-run { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.eq-bars span { display:inline-block; width:3px; margin-right:2px; height:12px; background: rgb(var(--amb)); transform-origin: bottom; animation: eq-bounce 0.9s ease-in-out infinite; }
+.eq-bars span:nth-child(2) { animation-delay: .2s } .eq-bars span:nth-child(3) { animation-delay: .4s }
+.paused .eq-bars span { animation-play-state: paused; }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+/* ---------- Audiobook shelf ---------- */
+:root { --plank-top: #6b4a2e; --plank-bottom: #3b2716; --plank-edge: rgba(255,255,255,0.10); }
+:root[data-theme="light"] { --plank-top: #d4ae7f; --plank-bottom: #a87f4f; --plank-edge: rgba(255,255,255,0.45); }
+
+.shelf-row { display: flex; flex-wrap: wrap; row-gap: 2.25rem; }
+.shelf-item { position: relative; display: flex; flex-direction: column; padding: 0 0.6rem; }
+.shelf-item .plank {
+  height: 14px; margin: 0 -0.6rem;
+  background: linear-gradient(var(--plank-top), var(--plank-bottom));
+  box-shadow: 0 12px 16px -8px rgba(0,0,0,0.55), inset 0 2px 0 var(--plank-edge);
+}
+.shelf-item:first-child .plank { border-top-left-radius: 4px; border-bottom-left-radius: 4px; }
+
+.book-spine { position: relative; border-radius: 3px 6px 6px 3px; box-shadow: 6px 0 14px -4px rgba(0,0,0,0.55); }
+.book-spine::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 9%; z-index: 2; pointer-events: none;
+  background: linear-gradient(90deg, rgba(0,0,0,0.45), rgba(255,255,255,0.14) 45%, rgba(0,0,0,0.25));
+}
+.book-spine::after {
+  content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(120deg, rgba(255,255,255,0.16), transparent 35%);
+}
+.book3d {
+  transform: perspective(1000px) rotateY(-16deg);
+  transform-origin: left center;
+  box-shadow: 22px 22px 40px rgba(0,0,0,0.45);
+  transition: transform 450ms var(--ease-spring);
+}
+.book3d:hover { transform: perspective(1000px) rotateY(-5deg) translateY(-4px); }
+.lift { transition: transform 300ms var(--ease-spring); }
+.lift:hover { transform: translateY(-8px) rotate(-1deg); }
+
+/* Inside a size container (the phone players' art box): drop the art rather than show a speck */
+@container (max-height: 90px) { .cq-hide-short { display: none; } }
