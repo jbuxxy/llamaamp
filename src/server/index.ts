@@ -12,7 +12,7 @@ import { initAbs } from './abs'
 import { db, initDb } from './db'
 import { bookRoutes, dayKey } from './books'
 import { playlistRoutes } from './playlists'
-import { stationRoutes } from './stations'
+import { byTrackFilter, stationRoutes } from './stations'
 import { stateRoutes } from './state'
 import { initNowPlaying, nowPlayingPublicRoutes, nowPlayingRoutes } from './nowplaying'
 import { createSession, deleteSession, getSession, initSessions, type Session, setLibraries } from './sessions'
@@ -380,8 +380,8 @@ app.get('/api/genres/:id', async (c) => {
 app.get('/api/genres/:id/radio', async (c) => {
   const f = tagFilter(c.req.param('id'))
   if (!f) return c.json({ error: 'Bad genre' }, 400)
-  const r = await c.get('plex').list(10, { sort: 'random', size: 100, filters: f })
-  return c.json({ tracks: spaceArtists(r.items.map(toTrack)) })
+  // Built like Just Ask's genre stations: your most-played in the genre mixed in among discoveries, artists spaced
+  return c.json({ tracks: await byTrackFilter(c.get('plex'), f, 100) })
 })
 
 /** Track metadata the player needs twice per play (loudness, then the file part). Per account: shared

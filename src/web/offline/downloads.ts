@@ -1,14 +1,18 @@
-// Audiobooks on the device, for listening with no signal.
+// Audiobooks, albums and playlists on the device, for listening with no signal.
 //
-//   audio    OPFS  books/<bookId>/<trackId>   (written by worker.ts, resumable)
-//   details  IndexedDB  book:<bookId> (BookDetail), cover:<bookId> (Blob)
-//   index    localStorage  llamaamp:downloads (this store), small enough to read synchronously
+//   book audio    OPFS  books/<bookId>/<trackId>   (written by worker.ts, resumable)
+//   music audio   OPFS  music/<trackId>            (one file per song, shared by every album/playlist holding it)
+//   book details  IndexedDB  book:<bookId> (BookDetail), cover:<bookId> (Blob)
+//   music pages   Cache Storage  llamaamp-offline: the album/playlist, each song's loudness and mix points, and
+//                 the cover art, as the API serves them; sw.js answers from it when the server can't be reached,
+//                 so the normal pages and the player work offline unchanged
+//   index         localStorage  llamaamp:downloads (this store), small enough to read synchronously
 //
-// The player asks offlineSrc(trackId) before streaming: a downloaded part plays from a File-backed blob URL,
+// The player asks offlineSrc(trackId) before streaming: a downloaded file plays from a File-backed blob URL,
 // so seeking works and nothing is held in memory. Downloads run one file at a time while the app is open
 // (no browser lets a web app download in the background), keeping the screen on meanwhile.
 import { create } from 'zustand'
-import type { BookDetail, BookProgress, Bookmark } from '@/shared/types'
+import type { BookDetail, BookProgress, Bookmark, Track } from '@/shared/types'
 import { Api } from '../lib/api'
 import { bookCoverUrl } from '../lib/format'
 import { streamUrl } from '../audio/streamUrl'
@@ -18,23 +22,33 @@ import { isNetworkError, markOnline, onReconnect, useNet } from './net'
 import { pendingEntry } from './outbox'
 
 export type DownloadStatus = 'queued' | 'downloading' | 'paused' | 'done' | 'error'
+export type DownloadKind = 'book' | 'album' | 'playlist'
 
 export interface Download {
-  bookId: string
+  /** The book's id for books; `album:<id>` / `playlist:<id>` for music */
+  key: string
+  kind: DownloadKind
+  /** Plex id of the book, album or playlist */
+  id: string
   title: string
-  author: string
+  /** Author, artist, or "Playlist" */
+  subtitle: string
+  /** Plex image path (albums and playlists; books have their own cover) */
+  thumb?: string
   status: DownloadStatus
-  /** Parts in play order */
+  /** Files in play order */
   trackIds: string[]
   done: string[]
-  /** Bytes per part: final size when done, else the size the server reported (0 = unknown yet) */
+  /** Bytes per file: final size when done, else the size the server reported (0 = unknown yet) */
   sizes: Record<string, number>
-  /** Bytes of the part being written right now */
+  /** Bytes of the file being written right now */
   partial: number
   /** Lost the connection: retrying on its own */
   waiting?: boolean
   error?: string
   addedAt: number
+  /** Playlists: when the track list was last checked against Plex */
+  syncedAt?: number
 }
 
 interface DownloadsState {
@@ -48,7 +62,10 @@ interface DownloadsState {
 const INDEX = 'llamaamp:downloads'
 const loadIndex = (): Record<string, Download> => {
   try {
-    return JSON.parse(localStorage.getItem(INDEX) ?? '{}') as Record<string, Download>
+    const raw = JSON.parse(localStorage.getItem(INDEX) ?? '{}') as Record<string, Download & { bookId?: string; author?: string }>
+    // The first version held books only, keyed by bookId
+    for (const [k, d] of Object.entries(raw)) if (!d.kind) raw[k] = { ...d, key: k, kind: 'book', id: d.bookId ?? k, subtitle: d.author ?? '' }
+    return raw
   } catch {
     return {}
   }
@@ -59,63 +76,76 @@ useDownloads.subscribe((s, p) => {
   if (s.items !== p.items) localStorage.setItem(INDEX, JSON.stringify(s.items))
 })
 
-const patch = (bookId: string, fn: (d: Download) => Partial<Download>) =>
-  useDownloads.setState((s) => (s.items[bookId] ? { items: { ...s.items, [bookId]: { ...s.items[bookId], ...fn(s.items[bookId]) } } } : s))
+const patch = (key: string, fn: (d: Download) => Partial<Download>) =>
+  useDownloads.setState((s) => (s.items[key] ? { items: { ...s.items, [key]: { ...s.items[key], ...fn(s.items[key]) } } } : s))
 
+export const musicKey = (kind: 'album' | 'playlist', id: string) => `${kind}:${id}`
 export const downloadedBytes = (d: Download) => d.done.reduce((n, id) => n + (d.sizes[id] ?? 0), 0) + (d.status === 'downloading' ? d.partial : 0)
-/** Total size, when the server told us every part's size */
+/** Total size, when the server told us every file's size */
 export const totalBytes = (d: Download) => (d.trackIds.every((id) => d.sizes[id]) ? d.trackIds.reduce((n, id) => n + d.sizes[id], 0) : 0)
-export const isDownloaded = (bookId: string) => useDownloads.getState().items[bookId]?.status === 'done'
+export const isDownloaded = (key: string) => useDownloads.getState().items[key]?.status === 'done'
+
+const dirsFor = (d: Pick<Download, 'kind' | 'id'>) => (d.kind === 'book' ? ['books', d.id] : ['music'])
 
 // ---------- playback sources ----------
 const urls = new Map<string, string>()
 const covers = new Map<string, string>()
 
-/** A downloaded part's blob URL, or undefined to stream it. */
+/** A downloaded file's blob URL, or undefined to stream it. */
 export const offlineSrc = (trackId: string) => urls.get(trackId)
 export const offlineCover = (bookId: string) => covers.get(bookId)
 
-async function bookDir(bookId: string, create = false) {
-  const root = await navigator.storage.getDirectory()
-  return (await root.getDirectoryHandle('books', { create })).getDirectoryHandle(bookId, { create })
+async function dirHandle(dirs: string[], create = false) {
+  let dir = await navigator.storage.getDirectory()
+  for (const name of dirs) dir = await dir.getDirectoryHandle(name, { create })
+  return dir
 }
 
-/** Make a finished book playable (blob URLs over its files). A file the browser has since cleared marks it failed. */
-async function mount(d: Download) {
+/** Make one downloaded file playable. False when the browser has since cleared it. */
+async function mountTrack(d: Download, trackId: string): Promise<boolean> {
+  if (urls.has(trackId)) return true
   try {
-    const dir = await bookDir(d.bookId)
-    for (const id of d.trackIds) {
-      if (urls.has(id)) continue
-      const f = await (await dir.getFileHandle(id)).getFile()
-      if (f.size === 0) throw new Error('empty')
-      urls.set(id, URL.createObjectURL(f))
-    }
+    const f = await (await (await dirHandle(dirsFor(d))).getFileHandle(trackId)).getFile()
+    if (f.size === 0) return false
+    urls.set(trackId, URL.createObjectURL(f))
+    return true
   } catch {
-    unmount(d)
-    patch(d.bookId, () => ({ status: 'error', error: 'The browser cleared this download. Download it again.', done: [] }))
+    return false
   }
-  const cover = await kvGet<Blob>(`cover:${d.bookId}`).catch(() => undefined)
-  if (cover && !covers.has(d.bookId)) covers.set(d.bookId, URL.createObjectURL(cover))
 }
 
-function unmount(d: Download) {
-  for (const id of d.trackIds) {
+/** Everything downloaded so far (a book plays its first parts while the rest downloads). */
+async function mount(d: Download) {
+  const lost: string[] = []
+  for (const id of d.done) if (!(await mountTrack(d, id))) lost.push(id)
+  if (lost.length) {
+    // Storage cleared under us: fetch those again once there's signal
+    patch(d.key, (x) => ({ done: x.done.filter((id) => !lost.includes(id)), status: x.status === 'done' ? 'queued' : x.status }))
+    clearedNotice = true
+  }
+  if (d.kind === 'book' && !covers.has(d.id)) {
+    const cover = await kvGet<Blob>(`cover:${d.id}`).catch(() => undefined)
+    if (cover) covers.set(d.id, URL.createObjectURL(cover))
+  }
+}
+let clearedNotice = false
+
+function unmountTracks(ids: string[]) {
+  for (const id of ids) {
     const u = urls.get(id)
     if (u) URL.revokeObjectURL(u)
     urls.delete(id)
   }
-  const c = covers.get(d.bookId)
-  if (c) URL.revokeObjectURL(c)
-  covers.delete(d.bookId)
 }
 
 const supported = typeof navigator.storage?.getDirectory === 'function' && typeof Worker !== 'undefined'
 export const downloadsSupported = () => supported
 
-/** Resolves once downloaded books are playable: the player waits for it before restoring a book. */
+/** Resolves once downloaded files are playable: the player waits for it before restoring. */
 export const offlineReady: Promise<void> = (async () => {
   if (!supported) return
-  for (const d of Object.values(useDownloads.getState().items)) if (d.status === 'done') await mount(d)
+  for (const d of Object.values(useDownloads.getState().items)) await mount(d)
+  if (clearedNotice) toast('The browser cleared some downloads: they download again when you have signal', 'info')
 })()
 
 // ---------- storage ----------
@@ -125,11 +155,67 @@ export async function refreshStorage() {
   useDownloads.setState({ storage: est ? { usage: est.usage ?? 0, quota: est.quota ?? 0 } : null, persisted: persisted ?? null })
 }
 
+async function roomFor(bytes: number): Promise<boolean> {
+  await refreshStorage()
+  const st = useDownloads.getState().storage
+  if (bytes && st?.quota && bytes > st.quota - st.usage) {
+    toast(`Not enough space: this needs ${fmtBytes(bytes)}, ${fmtBytes(Math.max(0, st.quota - st.usage))} is free`, 'error')
+    return false
+  }
+  // Ask the browser to keep our files (installed apps usually get this)
+  if (useDownloads.getState().persisted !== true) {
+    const ok = await navigator.storage.persist?.().catch(() => false)
+    useDownloads.setState({ persisted: !!ok })
+  }
+  return true
+}
+
+// ---------- offline copies of API responses (music) ----------
+export const OFFLINE_CACHE = 'llamaamp-offline'
+/** The key sw.js looks art up by: the path alone, any width */
+export const artKey = (thumb: string) => `/api/art?path=${encodeURIComponent(thumb)}`
+
+async function keep(url: string, key = url) {
+  try {
+    const cache = await caches.open(OFFLINE_CACHE)
+    if (key !== url && (await cache.match(key))) return // art: one copy is enough
+    const res = await fetch(url, { credentials: 'same-origin' })
+    if (res.ok) await cache.put(key, res)
+  } catch {
+    // offline right now: the next sync tries again
+  }
+}
+
+const keepArt = (thumb?: string) => (thumb ? keep(`${artKey(thumb)}&w=600`, artKey(thumb)) : Promise.resolve())
+
+/** What a song needs besides its audio: loudness (ReplayGain), mix points (smart crossfade) and its cover. */
+async function keepTrackMeta(t: Pick<Track, 'id' | 'thumb'>) {
+  await keep(`/api/tracks/${t.id}`)
+  await keep(`/api/tracks/${t.id}/mix`)
+  await keepArt(t.thumb)
+}
+
 // ---------- the queue ----------
 let worker: Worker | null = null
-let active: { bookId: string; trackId: string } | null = null
+let active: { key: string; trackId: string } | null = null
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 let retries = 0
+
+/** Is this song's file already whole in another album or playlist? */
+const musicHas = (trackId: string, except: string) =>
+  Object.values(useDownloads.getState().items).some((d) => d.kind !== 'book' && d.key !== except && d.done.includes(trackId))
+
+function finishTrack(key: string, trackId: string, size: number) {
+  patch(key, (d) => ({ done: d.done.includes(trackId) ? d.done : [...d.done, trackId], sizes: { ...d.sizes, [trackId]: size }, partial: 0, waiting: false }))
+  const d = useDownloads.getState().items[key]
+  if (!d) return
+  void mountTrack(d, trackId)
+  if (d.trackIds.every((id) => d.done.includes(id))) {
+    patch(key, () => ({ status: 'done' }))
+    void refreshStorage()
+    toast(`“${d.title}” is ready to play offline`, 'success')
+  }
+}
 
 function getWorker() {
   if (worker) return worker
@@ -141,30 +227,24 @@ function getWorker() {
     if (m.type === 'progress') {
       retries = 0
       markOnline(true)
-      patch(job.bookId, (d) => ({ partial: m.received ?? 0, waiting: false, sizes: m.total ? { ...d.sizes, [job.trackId]: m.total } : d.sizes }))
+      patch(job.key, (d) => ({ partial: m.received ?? 0, waiting: false, sizes: m.total ? { ...d.sizes, [job.trackId]: m.total } : d.sizes }))
       return
     }
     active = null
     if (m.type === 'done') {
       retries = 0
-      patch(job.bookId, (d) => ({ done: [...d.done, job.trackId], sizes: { ...d.sizes, [job.trackId]: m.size ?? 0 }, partial: 0, waiting: false }))
-      const d = useDownloads.getState().items[job.bookId]
-      if (d && d.trackIds.every((id) => d.done.includes(id))) {
-        patch(job.bookId, () => ({ status: 'done' }))
-        void mount(useDownloads.getState().items[job.bookId]).then(refreshStorage)
-        toast(`“${d.title}” is ready to play offline`, 'success')
-      }
+      finishTrack(job.key, job.trackId, m.size ?? 0)
     } else if (m.aborted) {
       // paused or removed: whoever aborted set the status
     } else if (m.network) {
       markOnline(false)
-      patch(job.bookId, () => ({ waiting: true }))
+      patch(job.key, () => ({ waiting: true }))
       // Back off (5 s … 2 min); a reconnect retries at once
       clearTimeout(retryTimer)
       retryTimer = setTimeout(pump, Math.min(120_000, 5000 * 2 ** retries++))
       return
     } else {
-      patch(job.bookId, () => ({ status: 'error', error: m.message === 'HTTP 404' ? 'A part is no longer in Plex' : (m.message ?? 'Download failed'), partial: 0 }))
+      patch(job.key, () => ({ status: 'error', error: m.message === 'HTTP 404' ? 'A file is no longer in Plex' : (m.message ?? 'Download failed'), partial: 0 }))
       if (/quota/i.test(m.message ?? '')) toast('Out of storage space on this device', 'error')
     }
     pump()
@@ -172,26 +252,42 @@ function getWorker() {
   return worker
 }
 
-/** Start the next part of the first unfinished download, if nothing is running. */
+/** Start the next file of the first unfinished download, if nothing is running. */
 function pump() {
   updateAwake()
   if (active || !supported) return
   const next = Object.values(useDownloads.getState().items)
     .filter((d) => d.status === 'downloading' || d.status === 'queued')
     .sort((a, b) => a.addedAt - b.addedAt)[0]
-  if (!next) return updateAwake()
+  if (!next) return
   const trackId = next.trackIds.find((id) => !next.done.includes(id))
   if (!trackId) {
-    patch(next.bookId, () => ({ status: 'done' }))
+    patch(next.key, () => ({ status: 'done' }))
     return pump()
   }
-  patch(next.bookId, () => ({ status: 'downloading', error: undefined }))
-  active = { bookId: next.bookId, trackId }
-  void kvGet<BookDetail>(`book:${next.bookId}`).then((detail) => {
-    const t = detail?.tracks.find((x) => x.id === trackId)
-    getWorker().postMessage({ type: 'start', bookId: next.bookId, trackId, url: streamUrl(t ?? { id: trackId }) })
-  })
+  patch(next.key, () => ({ status: 'downloading', error: undefined }))
+  // A song another download already holds: nothing to fetch
+  if (next.kind !== 'book' && musicHas(trackId, next.key)) {
+    const size = Object.values(useDownloads.getState().items).find((d) => d.kind !== 'book' && d.done.includes(trackId))?.sizes[trackId] ?? 0
+    finishTrack(next.key, trackId, size)
+    return pump()
+  }
+  const job = { key: next.key, trackId }
+  active = job
+  void (async () => {
+    const tracks = await tracksOf(next)
+    const t = tracks.find((x) => x.id === trackId) ?? { id: trackId }
+    if (next.kind !== 'book') await keepTrackMeta(t)
+    if (active !== job) return // paused or removed meanwhile
+    getWorker().postMessage({ type: 'start', dirs: dirsFor(next), trackId, url: streamUrl(t) })
+  })()
   updateAwake()
+}
+
+/** The tracks behind a download (codec decides direct file vs transcode; thumb for art). */
+async function tracksOf(d: Download): Promise<Track[]> {
+  if (d.kind === 'book') return (await kvGet<BookDetail>(`book:${d.id}`))?.tracks ?? []
+  return (await kvGet<Track[]>(`tracks:${d.key}`)) ?? []
 }
 
 /** A download is running or waiting its turn (wakelock.ts keeps the screen on meanwhile). */
@@ -205,68 +301,129 @@ onReconnect(() => {
   clearTimeout(retryTimer)
   retries = 0
   pump()
+  void syncPlaylists()
 })
 
-/** Save a book for offline listening. */
-export async function downloadBook(detail: BookDetail) {
-  if (!supported) return toast("This browser can't save books for offline listening", 'error')
-  const id = detail.book.id
-  const tracks = detail.tracks
-  const sizes = Object.fromEntries(tracks.map((t) => [t.id, t.size ?? 0]))
-  const total = tracks.every((t) => t.size) ? tracks.reduce((n, t) => n + (t.size ?? 0), 0) : 0
-  await refreshStorage()
-  const st = useDownloads.getState().storage
-  if (total && st?.quota && total > st.quota - st.usage) {
-    return toast(`Not enough space: this book needs ${fmtBytes(total)}, ${fmtBytes(Math.max(0, st.quota - st.usage))} is free`, 'error')
-  }
-  // Ask the browser to keep our files (installed apps usually get this)
-  if (useDownloads.getState().persisted !== true) {
-    const ok = await navigator.storage.persist?.().catch(() => false)
-    useDownloads.setState({ persisted: !!ok })
-  }
-  await kvSet(`book:${id}`, detail)
-  const cover = await fetch(bookCoverUrl(id, 600)).then((r) => (r.ok ? r.blob() : null)).catch(() => null)
-  if (cover) await kvSet(`cover:${id}`, cover)
+function add(d: Omit<Download, 'status' | 'done' | 'partial' | 'addedAt' | 'sizes'>, tracks: Pick<Track, 'id' | 'size'>[]) {
   useDownloads.setState((s) => ({
-    items: {
-      ...s.items,
-      [id]: { bookId: id, title: detail.book.title, author: detail.book.author, status: 'queued', trackIds: tracks.map((t) => t.id), done: [], sizes, partial: 0, addedAt: Date.now() },
-    },
+    items: { ...s.items, [d.key]: { ...d, status: 'queued', done: [], partial: 0, addedAt: Date.now(), sizes: Object.fromEntries(tracks.map((t) => [t.id, t.size ?? 0])) } },
   }))
   toast('Downloading. Keep LlamaAmp open until it finishes.', 'info')
   pump()
 }
 
-export function pauseDownload(bookId: string) {
-  patch(bookId, () => ({ status: 'paused', waiting: false }))
-  if (active?.bookId === bookId) worker?.postMessage({ type: 'abort' })
-  updateAwake()
+const sizeOf = (tracks: Pick<Track, 'size'>[]) => (tracks.every((t) => t.size) ? tracks.reduce((n, t) => n + (t.size ?? 0), 0) : 0)
+
+/** Save a book for offline listening. */
+export async function downloadBook(detail: BookDetail) {
+  if (!supported) return toast("This browser can't save for offline listening", 'error')
+  const id = detail.book.id
+  if (!(await roomFor(sizeOf(detail.tracks)))) return
+  await kvSet(`book:${id}`, detail)
+  const cover = await fetch(bookCoverUrl(id, 600)).then((r) => (r.ok ? r.blob() : null)).catch(() => null)
+  if (cover) await kvSet(`cover:${id}`, cover)
+  add({ key: id, kind: 'book', id, title: detail.book.title, subtitle: detail.book.author, trackIds: detail.tracks.map((t) => t.id) }, detail.tracks)
 }
 
-export function resumeDownload(bookId: string) {
-  patch(bookId, () => ({ status: 'queued', error: undefined }))
-  pump()
+/** Save an album or playlist for offline listening. Songs it shares with another download are stored once. */
+export async function downloadMusic(kind: 'album' | 'playlist', c: { id: string; title: string; subtitle: string; thumb?: string }, tracks: Track[]) {
+  if (!supported) return toast("This browser can't save for offline listening", 'error')
+  const key = musicKey(kind, c.id)
+  const fresh = tracks.filter((t) => !musicHas(t.id, key))
+  if (!(await roomFor(sizeOf(fresh)))) return
+  await kvSet(`tracks:${key}`, tracks)
+  // The page itself and its cover, for opening it offline
+  await keep(`/api/${kind === 'album' ? 'albums' : 'playlists'}/${c.id}`)
+  await keepArt(c.thumb)
+  add({ key, kind, id: c.id, title: c.title, subtitle: c.subtitle, thumb: c.thumb, trackIds: tracks.map((t) => t.id), syncedAt: Date.now() }, tracks)
 }
 
-export async function removeDownload(bookId: string) {
-  const d = useDownloads.getState().items[bookId]
+/**
+ * A downloaded playlist changed in Plex (songs added, removed, reordered): follow it. New songs download,
+ * removed ones are deleted unless another download holds them. Called with the list whenever it's fetched.
+ */
+export async function syncMusic(kind: 'album' | 'playlist', id: string, tracks: Track[]) {
+  const key = musicKey(kind, id)
+  const d = useDownloads.getState().items[key]
   if (!d) return
-  if (active?.bookId === bookId) {
+  const ids = tracks.map((t) => t.id)
+  patch(key, () => ({ syncedAt: Date.now() }))
+  if (ids.length === d.trackIds.length && ids.every((x, i) => x === d.trackIds[i])) return
+  await kvSet(`tracks:${key}`, tracks)
+  await keep(`/api/${kind === 'album' ? 'albums' : 'playlists'}/${id}`)
+  const gone = d.trackIds.filter((x) => !ids.includes(x))
+  const added = ids.some((x) => !d.done.includes(x))
+  patch(key, (x) => ({
+    trackIds: ids,
+    done: x.done.filter((t) => ids.includes(t)),
+    sizes: { ...Object.fromEntries(tracks.map((t) => [t.id, t.size ?? 0])), ...Object.fromEntries(Object.entries(x.sizes).filter(([t]) => ids.includes(t))) },
+    status: added && x.status === 'done' ? 'queued' : x.status,
+  }))
+  await deleteMusicFiles(gone, key)
+  if (added) pump()
+}
+
+/** Check downloaded playlists against Plex now and then (smart playlists change on their own). */
+async function syncPlaylists() {
+  if (!useNet.getState().online) return
+  for (const d of Object.values(useDownloads.getState().items)) {
+    if (d.kind !== 'playlist' || Date.now() - (d.syncedAt ?? 0) < 6 * 3600_000) continue
+    const p = await Api.playlist(d.id).catch(() => null)
+    if (p) await syncMusic('playlist', d.id, p.tracks)
+  }
+}
+
+/** Delete songs' files no other album or playlist holds. */
+async function deleteMusicFiles(ids: string[], except: string) {
+  const orphans = ids.filter((id) => !Object.values(useDownloads.getState().items).some((d) => d.kind !== 'book' && d.key !== except && d.trackIds.includes(id)))
+  if (!orphans.length) return
+  unmountTracks(orphans)
+  const dir = await dirHandle(['music']).catch(() => null)
+  for (const id of orphans) await dir?.removeEntry(id).catch(() => {})
+}
+
+export function pauseDownload(key: string) {
+  patch(key, () => ({ status: 'paused', waiting: false }))
+  if (active?.key === key) {
     worker?.postMessage({ type: 'abort' })
     active = null
   }
-  unmount(d)
+  pump()
+}
+
+export function resumeDownload(key: string) {
+  patch(key, () => ({ status: 'queued', error: undefined }))
+  pump()
+}
+
+export async function removeDownload(key: string) {
+  const d = useDownloads.getState().items[key]
+  if (!d) return
+  if (active?.key === key) {
+    worker?.postMessage({ type: 'abort' })
+    active = null
+  }
   useDownloads.setState((s) => {
-    const { [bookId]: _, ...rest } = s.items
+    const { [key]: _, ...rest } = s.items
     return { items: rest }
   })
   // The worker may still hold the file open for a moment
   await new Promise((r) => setTimeout(r, 300))
-  const root = await navigator.storage.getDirectory().catch(() => null)
-  const books = await root?.getDirectoryHandle('books').catch(() => null)
-  await books?.removeEntry(bookId, { recursive: true }).catch(() => {})
-  await kvDel(`book:${bookId}`).catch(() => {})
-  await kvDel(`cover:${bookId}`).catch(() => {})
+  if (d.kind === 'book') {
+    unmountTracks(d.trackIds)
+    const c = covers.get(d.id)
+    if (c) URL.revokeObjectURL(c)
+    covers.delete(d.id)
+    const books = await dirHandle(['books']).catch(() => null)
+    await books?.removeEntry(d.id, { recursive: true }).catch(() => {})
+    await kvDel(`book:${d.id}`).catch(() => {})
+    await kvDel(`cover:${d.id}`).catch(() => {})
+  } else {
+    await deleteMusicFiles(d.trackIds, key)
+    await kvDel(`tracks:${key}`).catch(() => {})
+    const cache = await caches.open(OFFLINE_CACHE).catch(() => null)
+    await cache?.delete(`/api/${d.kind === 'album' ? 'albums' : 'playlists'}/${d.id}`)
+  }
   void refreshStorage()
   pump()
 }
@@ -335,5 +492,10 @@ export async function loadBook(id: string): Promise<BookDetail> {
 
 export const fmtBytes = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`)
 
-// Pick up unfinished downloads on launch
-if (supported) setTimeout(pump, 2000)
+// Pick up unfinished downloads on launch, and check playlists for changes
+if (supported) {
+  setTimeout(() => {
+    pump()
+    void syncPlaylists()
+  }, 2000)
+}

@@ -1,4 +1,6 @@
 import { Disc3, ListMusic, Mic2, Play, Radio, Shuffle, Sparkles, Tags } from 'lucide-react'
+import { MusicDownloadButton, OnDeviceMusic } from '../components/Downloads'
+import { useDownloads } from '../offline/downloads'
 import { AnimatePresence, motion } from 'motion/react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
@@ -213,6 +215,7 @@ export function HomePage() {
   const guestRoom = useRoom((s) => s.role === 'guest' && !!s.room)
   const hasMusic = !!useMe().me.sectionId
   const { data, error, loading, reload } = useAsync(() => Api.home(), [])
+  const hasMusicDownloads = useDownloads((s) => Object.values(s.items).some((d) => d.kind !== 'book'))
   // First card cycles: the playlist you were last listening to, then DJ Llama's daily mixes
   // (or LlamaAmp's own daily mix when DJ Llama hasn't made any).
   const lists = useAsync(() => Promise.all([Api.playlists(), Api.playerState().catch(() => null)]), [])
@@ -313,7 +316,7 @@ export function HomePage() {
                   exit={{ opacity: 0, y: -6 }}
                   transition={{ duration: 0.3 }}
                 >
-                  <div className={cx('font-display line-clamp-2 leading-none text-white', h.title.length > 14 ? 'text-2xl' : 'text-3xl')}>{h.title}</div>
+                  <div className={cx('font-display line-clamp-2 leading-[1.15] text-white', h.title.length > 14 ? 'text-2xl' : 'text-3xl')}>{h.title}</div>
                   <div className="mt-1 line-clamp-2 text-sm leading-snug text-white/70">{h.sub}</div>
                   {h.sub2 && <div className="truncate text-sm font-medium text-white/90">{h.sub2}</div>}
                 </motion.div>
@@ -338,8 +341,9 @@ export function HomePage() {
       </>
       )}
 
+      <OnDeviceMusic />
       {loading && <Loading />}
-      {error && <ErrorNote message={error} retry={reload} />}
+      {error && !hasMusicDownloads && <ErrorNote message={error} retry={reload} />}
       {data && (
         <>
           {data.playlists.length > 0 && (
@@ -377,6 +381,7 @@ export function LibraryPage() {
   return (
     <div className="space-y-2">
       <h1 className="font-display mb-4 text-4xl">Library</h1>
+      <div className="pb-4 empty:hidden"><OnDeviceMusic /></div>
       {items.map((i) => (
         <Link key={i.to} to={i.to} className="touch-lg flex items-center gap-4 rounded-2xl border border-line bg-surface px-4 py-4 text-lg font-medium">
           <i.icon className="h-6 w-6 text-brand" />
@@ -412,6 +417,7 @@ export function PlaylistPage() {
       <DetailHeader thumb={p.thumb} eyebrow={p.smart ? 'Smart Playlist · Synced from Plex' : 'Playlist · Synced from Plex'} title={p.title} sub={`${tracks.length} tracks${p.duration ? ` · ${fmtDuration(p.duration)}` : ''}`}>
         <PlayButtons tracks={tracks} title={p.title} playlistId={p.id} />
         <PlaylistActions playlist={p} onChanged={reload} />
+        <MusicDownloadButton kind="playlist" id={p.id} title={p.title} subtitle="Playlist" thumb={p.thumb} tracks={tracks} />
       </DetailHeader>
       <TrackList tracks={tracks} title={p.title} sourcePlaylistId={p.id} playlist={p.smart ? undefined : { id: p.id, onRemoved: reload }} />
     </div>
@@ -536,6 +542,7 @@ export function AlbumPage() {
         }
       >
         <PlayButtons tracks={tracks} title={album.title} />
+        <MusicDownloadButton kind="album" id={album.id} title={album.title} subtitle={album.artist} thumb={album.thumb} tracks={tracks} />
       </DetailHeader>
       <TrackList tracks={tracks} title={album.title} showArt={false} showAlbum={false} numbered />
     </div>

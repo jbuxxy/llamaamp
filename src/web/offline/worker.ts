@@ -2,7 +2,7 @@
 // (the one OPFS write API every current browser has in a worker, Safari included). A partial file picks up
 // where it stopped with a Range request, so a dropped connection costs only what was in flight.
 //
-//   in:  { type: 'start', bookId, trackId, url } | { type: 'abort' }
+//   in:  { type: 'start', dirs, trackId, url } | { type: 'abort' }   (the file is OPFS <dirs…>/<trackId>)
 //   out: { type: 'progress', trackId, received, total } | { type: 'done', trackId, size }
 //        | { type: 'error', trackId, message, network, aborted }
 
@@ -16,22 +16,24 @@ interface SyncHandle {
 type FileHandleWithSync = FileSystemFileHandle & { createSyncAccessHandle(): Promise<SyncHandle> }
 
 let ctrl: AbortController | null = null
+/** One file at a time: a new start waits for the last run to let go of its file handle */
+let running: Promise<void> = Promise.resolve()
 
-self.onmessage = (ev: MessageEvent<{ type: 'start'; bookId: string; trackId: string; url: string } | { type: 'abort' }>) => {
+self.onmessage = (ev: MessageEvent<{ type: 'start'; dirs: string[]; trackId: string; url: string } | { type: 'abort' }>) => {
   const m = ev.data
   if (m.type === 'abort') ctrl?.abort()
-  else void run(m.bookId, m.trackId, m.url)
+  else running = running.then(() => run(m.dirs, m.trackId, m.url))
 }
 
 const post = (m: Record<string, unknown>) => (self as unknown as Worker).postMessage(m)
 
-async function run(bookId: string, trackId: string, url: string) {
+async function run(dirs: string[], trackId: string, url: string) {
   ctrl = new AbortController()
   const { signal } = ctrl
   let handle: SyncHandle | null = null
   try {
-    const root = await navigator.storage.getDirectory()
-    const dir = await (await root.getDirectoryHandle('books', { create: true })).getDirectoryHandle(bookId, { create: true })
+    let dir = await navigator.storage.getDirectory()
+    for (const name of dirs) dir = await dir.getDirectoryHandle(name, { create: true })
     const file = (await dir.getFileHandle(trackId, { create: true })) as FileHandleWithSync
     handle = await file.createSyncAccessHandle()
     // The live transcoder can't resume: start those over

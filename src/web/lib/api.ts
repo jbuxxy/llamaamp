@@ -46,8 +46,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     if (isNetworkError(e) && !init?.signal?.aborted) markOnline(false)
     throw e
   }
-  // A reverse proxy answers 502/504 while the server itself is unreachable
-  markOnline(res.status !== 502 && res.status !== 504)
+  // A reverse proxy answers 502/504 while the server itself is unreachable; sw.js marks the saved copies it
+  // answers with when the server can't be reached (downloaded albums and playlists)
+  markOnline(res.status !== 502 && res.status !== 504 && !res.headers.has('x-llamaamp-offline'))
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string }
     if (res.status === 401 && !path.startsWith('/auth/plex') && !path.startsWith('/guest/')) window.dispatchEvent(new Event(AUTH_EXPIRED))

@@ -82,7 +82,7 @@ type Filter = Record<string, string>
 
 /** Songs whose artist carries a genre/style tag (or any track-level filter): your most-played in that slice
  *  lead, the rest are random discovery, artists spaced out. */
-async function byTrackFilter(plex: Plex, filter: Filter, size = 90): Promise<Track[]> {
+export async function byTrackFilter(plex: Plex, filter: Filter, size = 90): Promise<Track[]> {
   const [rnd, top] = await Promise.all([
     plex.list(10, { sort: 'random', size: 100, filters: filter }).catch(() => ({ items: [] as Raw[], total: 0 })),
     plex.list(10, { sort: 'viewCount:desc', size: 40, filters: filter }).catch(() => ({ items: [] as Raw[], total: 0 })),

@@ -209,7 +209,8 @@ function QuickPicks({ done }: { done: () => void }) {
           {data?.map((p) => (
             <button key={p.id} type="button" onClick={() => play(p.id, p.title)} className={cx(tile, 'bg-surface')}>
               <Cover thumb={p.thumb} size={300} className="absolute inset-0 opacity-35" />
-              <span className="relative line-clamp-2">{busy === p.id ? <Spinner /> : p.title}</span>
+              {/* line-height 1 would let line-clamp's overflow cut emoji (the ❤️ in "❤️ Tracks") */}
+              <span className="relative line-clamp-2 leading-[1.2]">{busy === p.id ? <Spinner /> : p.title}</span>
             </button>
           ))}
         </div>

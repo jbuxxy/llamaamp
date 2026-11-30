@@ -1,7 +1,12 @@
-// LlamaAmp service worker: the app shell, cached so the app opens with no signal (downloaded audiobooks play
-// offline; their audio is in the Origin Private File System, not here). API, streams and WebSockets always go
-// to the network.
-const CACHE = 'llamaamp-v6'
+// LlamaAmp service worker: the app shell, cached so the app opens with no signal. Downloads' audio is in the
+// Origin Private File System, not here. The API goes to the network, except that a downloaded album or
+// playlist (its page, each song's loudness and mix points, cover art) is answered from the copies the app saved
+// in llamaamp-offline (offline/downloads.ts) when the server can't be reached. Streams and WebSockets: network.
+const CACHE = 'llamaamp-v7'
+const OFFLINE = 'llamaamp-offline'
+const SAVED = [/^\/api\/albums\/\d+$/, /^\/api\/playlists\/\d+$/, /^\/api\/tracks\/\d+(\/mix)?$/, /^\/api\/art$/]
+/** Art is saved once, at one size: look it up by its path alone */
+const savedKey = (url) => (url.pathname === '/api/art' ? `/api/art?path=${encodeURIComponent(url.searchParams.get('path') ?? '')}` : url.pathname)
 const SHELL = ['/', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png', '/fonts/BebasNeue-Regular.ttf']
 
 self.addEventListener('install', (e) => {
@@ -10,7 +15,7 @@ self.addEventListener('install', (e) => {
 })
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))))
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== OFFLINE).map((k) => caches.delete(k)))))
   self.clients.claim()
 })
 
@@ -42,6 +47,10 @@ const put = (req, res) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url)
   if (e.request.method !== 'GET' || url.origin !== location.origin) return
+  if (SAVED.some((re) => re.test(url.pathname))) {
+    e.respondWith(savedOrNetwork(e.request, url))
+    return
+  }
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws')) return
   // Media elements ask for ranges: leave those to the network
   if (e.request.headers.has('range')) return
@@ -81,3 +90,24 @@ self.addEventListener('fetch', (e) => {
       .catch(() => caches.match(e.request, { ignoreSearch: true })),
   )
 })
+
+/** The network, unless it fails or hangs (one bar of signal) and there's a saved copy: then that, marked so the
+ *  app knows it's offline. A fresh answer refreshes the saved page/track copy (art keeps its one size). */
+async function savedOrNetwork(req, url) {
+  const cache = await caches.open(OFFLINE)
+  const key = savedKey(url)
+  const hit = await cache.match(key)
+  if (!hit) return fetch(req)
+  try {
+    const res = await Promise.race([fetch(req), new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 4000))])
+    if (res.status < 500) {
+      if (res.ok && url.pathname !== '/api/art') cache.put(key, res.clone())
+      return res
+    }
+  } catch {
+    // offline: the saved copy below
+  }
+  const headers = new Headers(hit.headers)
+  headers.set('X-LlamaAmp-Offline', '1')
+  return new Response(hit.body, { status: hit.status, headers })
+}
