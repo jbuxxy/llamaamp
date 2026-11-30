@@ -28,5 +28,13 @@ launchQueue?.setConsumer((params) => {
 })
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js'))
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js')
+    // Hand the worker every build file this page loaded (on a first visit it wasn't there to see them), so the
+    // app opens with no signal: downloaded audiobooks need the app, not just their audio
+    void navigator.serviceWorker.ready.then((reg) => {
+      const urls = performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.includes('/assets/'))
+      reg.active?.postMessage({ type: 'cache-urls', urls: [location.origin + '/', ...urls] })
+    })
+  })
 }

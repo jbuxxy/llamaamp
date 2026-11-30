@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { reorderUpcoming, resolveNext, shuffledOrder, type SandwichNext, upcomingFromPlaylist, upcomingPos } from '@/shared/queue'
 import type { BookDetail, QueueItem, QueueRequest, RoomControl, SkipTarget, Track } from '@/shared/types'
 import { engine } from '../audio/engine'
+import { latestLocalProgress, loadBook, offlineCover } from '../offline/downloads'
 import { Api } from '../lib/api'
 import { diag } from '../lib/driving'
 import { carCardNewTrack, carCardNudging, carCardPlaying, setCarCard } from '../audio/carCard'
@@ -650,7 +651,7 @@ if ('mediaSession' in navigator) {
       lastId = id
       const isBook = !!s.book
       const thumb = isBook ? null : s.current.thumb
-      const art = isBook ? bookCoverUrl(s.book!.book.id, 512) : artUrl(thumb ?? undefined, 512)
+      const art = isBook ? (offlineCover(s.book!.book.id) ?? bookCoverUrl(s.book!.book.id, 512)) : artUrl(thumb ?? undefined, 512)
       const meta = {
         title: isBook ? s.book!.book.title : s.current.title,
         artist: isBook ? s.book!.book.author : s.current.artist,
@@ -687,10 +688,15 @@ let restored = false
 export async function restorePlayer() {
   if (restored || usePlayer.getState().current) return
   restored = true
-  const snap = await Api.playerState().catch(() => null)
+  let snap = await Api.playerState().catch(() => null)
+  // This device listened since (offline, or its saves haven't gone out yet): carry on from here
+  const local = latestLocalProgress()
+  if (local && !local.progress.finished && (!snap || local.progress.updatedAt > snap.updatedAt)) {
+    snap = { mode: 'book', bookId: local.bookId, trackId: local.progress.trackId, offset: local.progress.offset, updatedAt: local.progress.updatedAt }
+  }
   if (!snap || usePlayer.getState().current) return
   if (snap.mode === 'book' && snap.bookId) {
-    const detail = await Api.book(snap.bookId).catch(() => null)
+    const detail = await loadBook(snap.bookId).catch(() => null)
     if (!detail || usePlayer.getState().current) return
     const prog = detail.book.progress
     const { useBook } = await import('./book')

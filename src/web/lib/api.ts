@@ -19,8 +19,9 @@ import type {
   StationResult,
   Track,
 } from '@/shared/types'
+import { isNetworkError, markOnline } from '../offline/net'
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message)
   }
@@ -30,15 +31,23 @@ export const AUTH_EXPIRED = 'llamaamp:auth-expired'
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const method = (init?.method ?? 'GET').toUpperCase()
-  const res = await fetch(`/api${path}`, {
-    ...init,
-    credentials: 'same-origin',
-    headers: {
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(method === 'GET' ? {} : { 'X-LlamaAmp': '1' }),
-      ...(init?.headers as Record<string, string>),
-    },
-  })
+  let res: Response
+  try {
+    res = await fetch(`/api${path}`, {
+      ...init,
+      credentials: 'same-origin',
+      headers: {
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(method === 'GET' ? {} : { 'X-LlamaAmp': '1' }),
+        ...(init?.headers as Record<string, string>),
+      },
+    })
+  } catch (e) {
+    if (isNetworkError(e) && !init?.signal?.aborted) markOnline(false)
+    throw e
+  }
+  // A reverse proxy answers 502/504 while the server itself is unreachable
+  markOnline(res.status !== 502 && res.status !== 504)
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string }
     if (res.status === 401 && !path.startsWith('/auth/plex') && !path.startsWith('/guest/')) window.dispatchEvent(new Event(AUTH_EXPIRED))
@@ -62,7 +71,7 @@ export const Api = {
   books: (sort = 'titleSort') => api<{ configured: boolean; items: Book[] }>(`/books?sort=${sort}`),
   book: (id: string) => api<BookDetail>(`/books/${id}`),
   bookStats: () => api<ListeningStats>('/books/stats'),
-  saveProgress: (id: string, b: { trackId: string; offset: number; position: number; duration: number; finished?: boolean; speed?: number; device?: string }, keepalive = false) =>
+  saveProgress: (id: string, b: { trackId: string; offset: number; position: number; duration: number; finished?: boolean; speed?: number; device?: string; at?: number }, keepalive = false) =>
     api<{ ok: true; finished: boolean }>(`/books/${id}/progress`, { method: 'POST', body: JSON.stringify(b), keepalive }),
   addBookmark: (id: string, b: { trackId: string; offset: number; position: number; note?: string }) => post<Bookmark>(`/books/${id}/bookmarks`, b),
   bookmarkCounts: () => api<Record<string, number>>('/bookmarks/counts'),

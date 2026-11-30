@@ -125,6 +125,7 @@ function saveProgressRow(accountId: number, bookId: string, p: { trackId: string
 }
 /** Plex thumb per book, learnt from the shelf list, so cover requests skip a metadata round-trip. */
 const coverThumb = new Map<string, string>()
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function bookRoutes(app: Hono<{ Variables: { session: Session; plex: Plex } }>) {
   app.get('/api/books', async (c) => {
@@ -368,9 +369,12 @@ export function bookRoutes(app: Hono<{ Variables: { session: Session; plex: Plex
   app.post('/api/books/:id/progress', async (c) => {
     const s = c.get('session')
     const id = c.req.param('id')
-    const b = await c.req.json<{ trackId: string; offset: number; position: number; duration: number; finished?: boolean; speed?: number; device?: string }>()
+    const b = await c.req.json<{ trackId: string; offset: number; position: number; duration: number; finished?: boolean; speed?: number; device?: string; at?: number }>()
     const prev = await progressRow(s.accountId, id)
-    const now = Date.now()
+    // `at`: when the player was at this spot. Saves made offline arrive late, so the newest listening wins,
+    // not the newest request (a phone back in signal mustn't rewind what another device played since).
+    const now = Number.isFinite(b.at) && (b.at as number) > 0 ? Math.min(Number(b.at), Date.now()) : Date.now()
+    if (prev && prev.updatedAt > now) return c.json({ ok: true, finished: !!prev.finished, stale: true })
     // Listening stats: count forward progress, capped so seeks don't inflate it
     if (prev && !b.finished) {
       const delta = b.position - prev.position
@@ -380,7 +384,7 @@ export function bookRoutes(app: Hono<{ Variables: { session: Session; plex: Plex
         await db.run(
           'INSERT INTO listening (accountId, day, ms) VALUES (?, ?, ?) ON CONFLICT(accountId, day) DO UPDATE SET ms = listening.ms + excluded.ms',
           s.accountId,
-          dayKey(),
+          dayKey(now),
           Math.round(listened),
         )
       }
@@ -410,18 +414,19 @@ export function bookRoutes(app: Hono<{ Variables: { session: Session; plex: Plex
 
   app.post('/api/books/:id/bookmarks', async (c) => {
     const s = c.get('session')
-    const b = await c.req.json<{ trackId: string; offset: number; position: number; note?: string }>()
+    const b = await c.req.json<{ id?: string; trackId: string; offset: number; position: number; note?: string; createdAt?: number }>()
     const bm: Bookmark = {
-      id: crypto.randomUUID(),
+      // The app picks the id (a bookmark added offline is sent later, maybe twice): the same id is the same bookmark
+      id: typeof b.id === 'string' && UUID.test(b.id) ? b.id.toLowerCase() : crypto.randomUUID(),
       bookId: c.req.param('id'),
       trackId: String(b.trackId),
       offset: Math.round(b.offset),
       position: Math.round(b.position),
       note: String(b.note ?? '').slice(0, 500),
-      createdAt: Date.now(),
+      createdAt: Number.isFinite(b.createdAt) && (b.createdAt as number) > 0 ? Math.min(Number(b.createdAt), Date.now()) : Date.now(),
     }
     await db.run(
-      'INSERT INTO bookmarks (id, accountId, bookId, trackId, offset, position, note, createdAt) VALUES (?,?,?,?,?,?,?,?)',
+      'INSERT INTO bookmarks (id, accountId, bookId, trackId, offset, position, note, createdAt) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING',
       bm.id, s.accountId, bm.bookId, bm.trackId, bm.offset, bm.position, bm.note, bm.createdAt,
     )
     return c.json(bm)

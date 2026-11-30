@@ -8,6 +8,8 @@ import { AmbientSplit } from '../components/Ambient'
 import { PlayerLayout } from '../components/PlayerLayout'
 import { cx, ErrorNote, IconButton, Loading, Marquee, Modal, Segmented, Spinner } from '../components/ui'
 import { ReadingLlama } from '../components/ReadingLlama'
+import { DownloadButton, OnDeviceShelf } from '../components/Downloads'
+import { loadBook, useDownloads } from '../offline/downloads'
 import { Api } from '../lib/api'
 import { fmtTime, fmtHours } from '../lib/format'
 import { useAsync, useLayout, useOpenPlayer } from '../lib/hooks'
@@ -81,7 +83,7 @@ function ContinueCard({ b }: { b: Book }) {
             onClick={async () => {
               setBusy(true)
               try {
-                const d = await Api.book(b.id)
+                const d = await loadBook(b.id)
                 useBook.getState().open(d)
                 openPlayer()
               } finally {
@@ -203,6 +205,7 @@ export function BookshelfPage() {
   const [q, setQ] = useState('')
   const [picker, setPicker] = useState(false)
   const { data, error, loading, reload } = useAsync(() => Api.books(sort), [sort, me.bookSectionId])
+  const hasDownloads = useDownloads((s) => Object.keys(s.items).length > 0)
 
   const items = useMemo(() => {
     const ql = q.trim().toLowerCase()
@@ -254,6 +257,7 @@ export function BookshelfPage() {
           <StatsStrip />
         </div>
       </div>
+      <OnDeviceShelf books={data?.items} />
       <ContinueListeningRow books={data?.items ?? []} />
       <div className="space-y-2">
         <div className="flex items-center gap-2">
@@ -290,7 +294,7 @@ export function BookshelfPage() {
         </div>
       </div>
       {loading && <Loading />}
-      {error && <ErrorNote message={error} retry={reload} />}
+      {error && (hasDownloads ? <p className="text-fg-3">Can't reach the server: the full shelf comes back with signal.</p> : <ErrorNote message={error} retry={reload} />)}
       {!groups && <Shelf books={items} />}
       {groups?.map(([name, list]) => (
         <section key={name}>
@@ -312,7 +316,7 @@ export function BookPage() {
   const { id = '' } = useParams()
   const nav = useNavigate()
   const openPlayer = useOpenPlayer()
-  const { data, error, loading, reload } = useAsync(() => Api.book(id), [id])
+  const { data, error, loading, reload } = useAsync(() => loadBook(id), [id])
   const [more, setMore] = useState(false)
   const playingThis = usePlayer((s) => s.book?.book.id === id)
   const [refreshing, setRefreshing] = useState(false)
@@ -408,6 +412,7 @@ export function BookPage() {
               <Check className="h-4 w-4" /> <span className="max-sm:hidden">Mark </span>{p?.finished ? 'Unfinished' : 'Finished'}
             </button>
           </div>
+          <DownloadButton detail={data} />
           {book.summary && (
             <div className="max-w-2xl">
               <p className={cx('whitespace-pre-line text-sm leading-relaxed text-fg-2', !more && 'line-clamp-4')} dangerouslySetInnerHTML={{ __html: sanitize(book.summary) }} />

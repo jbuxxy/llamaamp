@@ -17,6 +17,7 @@ import { isPhone, useAsync, useLayout } from '../lib/hooks'
 import { usePlayer } from '../store/player'
 import { type LayoutPref, type Theme, useSettings } from '../store/settings'
 import { toast } from '../store/toast'
+import { DownloadsSettings } from '../components/Downloads'
 
 function Card({ title, right, children }: { title: string; right?: ReactNode; children: ReactNode }) {
   return (
@@ -137,6 +138,7 @@ export function SettingsPage() {
             type="button"
             onClick={async () => {
               await Api.logout().catch(() => {})
+              localStorage.removeItem('llamaamp:me')
               location.href = '/'
             }}
             className="touch-lg flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm text-fg-3 hover:bg-elevated hover:text-fg"
@@ -299,6 +301,12 @@ export function SettingsPage() {
         <p className="text-xs text-fg-3">Smart rewind is on: after a break LlamaAmp backs up a few seconds (up to 30s after long pauses) so you don't lose the thread.</p>
         {me.bookSectionId && <AbsSync />}
       </Card>
+
+      {me.bookSectionId && (
+        <Card title="Downloads">
+          <DownloadsSettings />
+        </Card>
+      )}
 
       <Card title="Ambient Lighting">
         <AmbientControls />

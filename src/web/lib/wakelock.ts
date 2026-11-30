@@ -9,6 +9,7 @@ import { useEffect } from 'react'
 import { isTesla } from './format'
 import { usePlayer } from '../store/player'
 import { useSettings } from '../store/settings'
+import { useDownloading } from '../offline/downloads'
 
 type Sentinel = { released: boolean; release: () => Promise<void>; addEventListener: (t: 'release', cb: () => void) => void }
 type WakeLockNav = Navigator & { wakeLock?: { request: (t: 'screen') => Promise<Sentinel> } }
@@ -63,9 +64,11 @@ for (const ev of ['pointerdown', 'keydown'] as const) document.addEventListener(
 export function useKeepAwake() {
   const mode = useSettings((s) => s.keepAwake)
   const playing = usePlayer((s) => s.playing)
+  // A download only runs while the page does: the screen stays on until it's done
+  const downloading = useDownloading((s) => s.on)
   useEffect(() => {
-    wanted = mode === 'always' || (mode === 'playing' && playing)
+    wanted = mode === 'always' || (mode === 'playing' && playing) || downloading
     if (wanted) void acquire()
     else release()
-  }, [mode, playing])
+  }, [mode, playing, downloading])
 }

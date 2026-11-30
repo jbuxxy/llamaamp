@@ -5,7 +5,8 @@ import { useScrub } from '../lib/hooks'
 import type { Book, BookDetail, Bookmark, Chapter, Me } from '@/shared/types'
 import { Api } from '../lib/api'
 import { bookCoverUrl, fmtTime, fmtHours } from '../lib/format'
-import { bookPosition, chapterAt, currentChapter, SPEEDS, useBook } from '../store/book'
+import { offlineCover } from '../offline/downloads'
+import { bookPosition, chapterAt, currentChapter, sendBookmarkDelete, sendBookmarkNote, SPEEDS, useBook } from '../store/book'
 import { usePlayer } from '../store/player'
 import { useSettings } from '../store/settings'
 import { toast } from '../store/toast'
@@ -23,7 +24,7 @@ export function BookCover({
 }: { book: Pick<Book, 'id' | 'title'>; w?: number; className?: string; spine?: boolean; glow?: boolean }) {
   const [ok, setOk] = useState(true)
   const art = ok ? (
-    <img src={bookCoverUrl(book.id, w)} alt={book.title} loading="lazy" decoding="async" onError={() => setOk(false)} className="absolute inset-0 h-full w-full object-cover" />
+    <img src={offlineCover(book.id) ?? bookCoverUrl(book.id, w)} alt={book.title} loading="lazy" decoding="async" onError={() => setOk(false)} className="absolute inset-0 h-full w-full object-cover" />
   ) : (
     <div className="font-display absolute inset-0 grid place-items-center bg-gradient-to-br from-brand-muted to-elevated p-3 text-center text-xl text-fg">{book.title}</div>
   )
@@ -349,12 +350,12 @@ export function useBookBookmarks(detail: BookDetail) {
     jump: (b: Bookmark) => (playing ? useBook.getState().jumpToBookmark(b) : useBook.getState().openAt(detail, b.position)),
     remove: (b: Bookmark) => {
       if (playing) return useBook.getState().removeBookmark(b.id)
-      void Api.deleteBookmark(b.id)
+      sendBookmarkDelete(b.id)
       setOwn((list) => list.filter((x) => x.id !== b.id))
     },
     note: (b: Bookmark, note: string) => {
       if (playing) return useBook.getState().editBookmark(b.id, note)
-      void Api.editBookmark(b.id, note)
+      sendBookmarkNote(b.id, note)
       setOwn((list) => list.map((x) => (x.id === b.id ? { ...x, note } : x)))
     },
   }

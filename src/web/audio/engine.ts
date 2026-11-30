@@ -11,18 +11,16 @@ import { EQ_BANDS } from '../store/settings'
 import { type MixPoints, planTransition, type TransitionPlan } from '@/shared/mix'
 import type { QueueItem } from '@/shared/types'
 import { BufferPlayer, type MediaLike } from './bufferPlayer'
+import { streamUrl } from './streamUrl'
+import { offlineSrc } from '../offline/downloads'
 
-const UNDECODABLE = new Set(['alac', 'wma', 'wmav2', 'wmapro', 'ape', 'dsd', 'dsf', 'dff', 'wavpack', 'tta', 'mpc'])
 const CURVE_STEPS = 64
 // Equal-power crossfade: cos/sin quarter waves keep summed power constant
 const quarter = (fn: (x: number) => number) => Float32Array.from({ length: CURVE_STEPS }, (_, k) => fn(((k / (CURVE_STEPS - 1)) * Math.PI) / 2))
 const FADE_OUT = quarter(Math.cos)
 const FADE_IN = quarter(Math.sin)
 
-export function streamUrl(t: { id: string; codec?: string }, forceTranscode = false): string {
-  const tx = forceTranscode || UNDECODABLE.has((t.codec ?? '').toLowerCase())
-  return `/api/stream/${t.id}${tx ? '?transcode=1' : ''}`
-}
+export { streamUrl }
 
 // ---------- Whole-song prefetch ----------
 // Streaming leaves only a short browser buffer, so a weak signal (the car on LTE) can stall a song mid-play.
@@ -36,7 +34,7 @@ const MAX_PREFETCH_BYTES = /iPhone|iPad|iPod/.test(navigator.userAgent) ? 60e6 :
 const prefetched = new Map<string, { ctrl: AbortController; url: string | null }>()
 
 function prefetch(item: QueueItem) {
-  if (prefetched.has(item.id) || streamUrl(item).includes('transcode')) return
+  if (prefetched.has(item.id) || offlineSrc(item.id) || streamUrl(item).includes('transcode')) return
   const entry = { ctrl: new AbortController(), url: null as string | null }
   prefetched.set(item.id, entry)
   void (async () => {
@@ -54,9 +52,9 @@ function prefetch(item: QueueItem) {
   })()
 }
 
-/** Downloaded copy if it's ready, else the stream. */
+/** Saved for offline (audiobooks), else the prefetched copy if it's ready, else the stream. */
 function sourceFor(item: QueueItem) {
-  return prefetched.get(item.id)?.url ?? streamUrl(item)
+  return offlineSrc(item.id) ?? prefetched.get(item.id)?.url ?? streamUrl(item)
 }
 
 /** The browser already holds this whole song, so downloading it again would only cost data. */

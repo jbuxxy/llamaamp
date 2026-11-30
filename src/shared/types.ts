@@ -14,6 +14,8 @@ export interface Track {
   thumb?: string
   codec?: string
   bitrate?: number
+  /** File size in bytes (for downloads) */
+  size?: number
   year?: number
   index?: number
   /** Sonic distance (0 = identical) when the track came from a similarity query */

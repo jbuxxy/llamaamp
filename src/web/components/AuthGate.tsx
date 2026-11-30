@@ -1,7 +1,8 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Wordmark } from './Wordmark'
 import type { Me } from '@/shared/types'
-import { AUTH_EXPIRED, Api } from '../lib/api'
+import { ApiError, AUTH_EXPIRED, Api } from '../lib/api'
+import { onReconnect } from '../offline/net'
 import { useRoom } from '../store/room'
 import { consumeQueryFlag, pollLogin, startLogin, takeReturnPath } from '../lib/plex-login'
 import { AmbientGlow } from './Ambient'
@@ -9,6 +10,10 @@ import { DjLlama } from './ReadingLlama'
 import { GuestGate } from './GuestJoin'
 import { Spinner } from './ui'
 import { createContext, useContext } from 'react'
+
+/** The signed-in account, from the last time the server answered */
+const ME_KEY = 'llamaamp:me'
+let fromCache = false
 
 const MeContext = createContext<{ me: Me; refresh: () => void } | null>(null)
 export const useMe = () => {
@@ -189,7 +194,19 @@ function Login({ onDone, onJoinCode }: { onDone: () => void; onJoinCode?: (code:
 export function AuthGate({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null | undefined>(undefined)
   const refresh = useCallback(() => {
-    Api.me().then(setMe, () => setMe(null))
+    Api.me().then(
+      (m) => {
+        localStorage.setItem(ME_KEY, JSON.stringify(m))
+        setMe(m)
+      },
+      (e) => {
+        // Out of signal, not signed out: open with the account from last time (downloaded books still play)
+        const cached = !(e instanceof ApiError) || e.status >= 500 ? localStorage.getItem(ME_KEY) : null
+        if (!cached) localStorage.removeItem(ME_KEY)
+        else fromCache = true
+        setMe(cached ? (JSON.parse(cached) as Me) : null)
+      },
+    )
   }, [])
 
   useEffect(() => {
@@ -198,9 +215,21 @@ export function AuthGate({ children }: { children: ReactNode }) {
       window.close()
     }
     refresh()
-    const h = () => setMe(null)
+    const h = () => {
+      localStorage.removeItem(ME_KEY)
+      setMe(null)
+    }
     window.addEventListener(AUTH_EXPIRED, h)
-    return () => window.removeEventListener(AUTH_EXPIRED, h)
+    // Opened offline: check the account properly once the server is reachable
+    const off = onReconnect(() => {
+      if (!fromCache) return
+      fromCache = false
+      refresh()
+    })
+    return () => {
+      window.removeEventListener(AUTH_EXPIRED, h)
+      off()
+    }
   }, [refresh])
 
   if (me === undefined)

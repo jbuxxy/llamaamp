@@ -3,7 +3,8 @@
 import { create } from 'zustand'
 import type { Bookmark, BookDetail, Chapter } from '@/shared/types'
 import { engine } from '../audio/engine'
-import { Api } from '../lib/api'
+import { rememberProgress, saveLocalBookmarks } from '../offline/downloads'
+import { drop, enqueue, flushOnExit, pendingEntry, updateEntry } from '../offline/outbox'
 import { usePlayer } from './player'
 import { bookSpeedFor, useSettings } from './settings'
 import { toast } from './toast'
@@ -95,17 +96,19 @@ export const useBook = create<BookStore>((set, get) => ({
     const p = usePlayer.getState()
     if (!p.book || !p.current) return null
     const offset = engine.positionMs
-    const bm = await Api.addBookmark(p.book.book.id, { trackId: p.current.id, offset, position: bookPosition(p.current.id, offset), note })
+    // Made here, id and all, so it works with no signal: the outbox sends it when it can
+    const bm: Bookmark = { id: crypto.randomUUID(), bookId: p.book.book.id, trackId: p.current.id, offset: Math.round(offset), position: Math.round(bookPosition(p.current.id, offset)), note, createdAt: Date.now() }
     set((s) => ({ bookmarks: [...s.bookmarks, bm].sort((a, b) => a.position - b.position) }))
+    enqueue({ key: `bm:${bm.id}`, path: `/books/${bm.bookId}/bookmarks`, method: 'POST', body: bm })
     return bm
   },
   editBookmark: (id, note) => {
     set((s) => ({ bookmarks: s.bookmarks.map((b) => (b.id === id ? { ...b, note } : b)) }))
-    void Api.editBookmark(id, note)
+    sendBookmarkNote(id, note)
   },
   removeBookmark: (id) => {
     set((s) => ({ bookmarks: s.bookmarks.filter((b) => b.id !== id) }))
-    void Api.deleteBookmark(id)
+    sendBookmarkDelete(id)
   },
   jumpToBookmark: (b) => usePlayer.getState().seekBook(b.position),
 
@@ -127,25 +130,48 @@ export const useBook = create<BookStore>((set, get) => ({
   },
 }))
 
+// ---------- bookmark changes (queued: they go out when there's signal) ----------
+export function sendBookmarkNote(id: string, note: string) {
+  // Not sent yet: change what will be
+  if (pendingEntry(`bm:${id}`)) return updateEntry(`bm:${id}`, (e) => ({ ...e, body: { ...(e.body as Bookmark), note } }))
+  enqueue({ key: `bmnote:${id}`, path: `/bookmarks/${id}`, method: 'PATCH', body: { note } })
+}
+export function sendBookmarkDelete(id: string) {
+  drop(`bmnote:${id}`)
+  if (pendingEntry(`bm:${id}`)) return drop(`bm:${id}`)
+  enqueue({ key: `bmdel:${id}`, path: `/bookmarks/${id}`, method: 'DELETE' })
+}
+
+// A downloaded book's saved copy keeps its bookmarks current, for opening it offline
+useBook.subscribe((s, prev) => {
+  const id = usePlayer.getState().book?.book.id
+  if (id && s.bookmarks !== prev.bookmarks) saveLocalBookmarks(id, s.bookmarks)
+})
+
 // ---------- progress ----------
-/** Save the loaded book's resume point (the server also records it as "last played"). When to save lives in persist.ts. */
+/**
+ * Save the loaded book's resume point (the server also records it as "last played"). When to save lives in
+ * persist.ts. It's remembered on this device and queued, so a save with no signal goes out once there is.
+ */
 export async function saveBookProgress(finished?: boolean, keepalive = false) {
   const p = usePlayer.getState()
   if (!p.book || !p.current || !engine.hasPlayed) return
-  const offset = engine.positionMs
-  await Api.saveProgress(
-    p.book.book.id,
-    {
-      trackId: p.current.id,
-      offset,
-      position: bookPosition(p.current.id, offset),
-      duration: p.book.duration,
-      finished,
-      speed: useBook.getState().speed,
-      device: navigator.userAgent.slice(0, 60),
-    },
-    keepalive,
-  ).catch(() => {})
+  const offset = Math.round(engine.positionMs)
+  const bookId = p.book.book.id
+  const at = Date.now()
+  const body = {
+    trackId: p.current.id,
+    offset,
+    position: Math.round(bookPosition(p.current.id, offset)),
+    duration: p.book.duration,
+    finished,
+    speed: useBook.getState().speed,
+    device: navigator.userAgent.slice(0, 60),
+    at,
+  }
+  rememberProgress(bookId, { trackId: body.trackId, offset, position: body.position, duration: body.duration, finished: !!finished, updatedAt: at, speed: body.speed })
+  enqueue({ key: `progress:${bookId}`, path: `/books/${bookId}/progress`, method: 'POST', body }, !keepalive)
+  if (keepalive) flushOnExit()
 }
 
 // ---------- sleep timer ----------

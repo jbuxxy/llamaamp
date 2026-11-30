@@ -1,6 +1,7 @@
 import { BarChart3, BookOpen, Car, Disc3, Home, Library, ListMusic, Mic2, Search, Settings, Tags } from 'lucide-react'
 import { Wordmark } from './Wordmark'
 import { useCallback, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
+import { OfflineBanner } from './Downloads'
 import { NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { isPhone, type Layout, useLayout } from '../lib/hooks'
 import { usePlayer } from '../store/player'
@@ -188,6 +189,7 @@ function DesktopShell({ layout, openRoom }: { layout: Layout; openRoom: () => vo
           </button>
         </nav>
         <main ref={mainRef} className="min-h-0 overflow-y-auto px-6 py-6 xl:px-10">
+          <OfflineBanner />
           <Outlet />
         </main>
       </div>
@@ -233,6 +235,7 @@ function MobilePortraitShell({ openRoom }: { openRoom: () => void }) {
         </header>
       )}
       <main ref={mainRef} className={cx('min-h-0 flex-1 overflow-y-auto', chrome.bare ? 'safe-t' : 'px-4 pb-4 pt-4')}>
+        {!chrome.bare && <OfflineBanner />}
         <Outlet />
       </main>
       <div className="safe-b border-t border-line/70 bg-canvas/85 backdrop-blur-xl">
@@ -299,6 +302,7 @@ function MobileLandscapeShell() {
         </div>
       </nav>
       <main ref={mainRef} className="min-h-0 overflow-y-auto px-4 py-3">
+        <OfflineBanner />
         <Outlet />
       </main>
       {chrome.guestRoom && (

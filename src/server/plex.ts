@@ -181,6 +181,7 @@ export function toTrack(m: Raw): Track {
     thumb: m.parentThumb || m.thumb || m.grandparentThumb,
     codec: media?.audioCodec,
     bitrate: num(media?.bitrate),
+    size: num(media?.Part?.[0]?.size),
     year: num(m.parentYear ?? m.year),
     index: num(m.index),
     distance: num(m.distance),
