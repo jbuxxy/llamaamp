@@ -410,8 +410,16 @@ export function BookPage() {
               type="button"
               onClick={async () => {
                 const done = !p?.finished
-                await Api.saveProgress(id, { trackId: p?.trackId ?? data.tracks[0].id, offset: p?.offset ?? 0, position: done ? duration : (p?.position ?? 0), duration, finished: done })
-                toast(done ? 'Marked as finished 🎉' : 'Marked as not finished', 'success')
+                // Finished: at the end. Not finished after all: back to the start, a book not begun (the spot it was
+                // at went when it was marked finished), so it isn't "under way" with nothing left
+                const last = data.tracks[data.tracks.length - 1]
+                await Api.saveProgress(
+                  id,
+                  done
+                    ? { trackId: last.id, offset: last.duration, position: duration, duration, finished: true }
+                    : { trackId: data.tracks[0].id, offset: 0, position: 0, duration, finished: false },
+                )
+                toast(done ? 'Marked as Finished' : 'Marked as Not Finished', 'success')
                 reload()
               }}
               className="touch-lg flex items-center gap-2 rounded-full border border-line px-5 py-3 text-sm text-fg-2 hover:text-fg"
@@ -437,7 +445,7 @@ export function BookPage() {
                 setRefreshing(true)
                 const r = await Api.refreshBookMeta(id).catch(() => null)
                 setRefreshing(false)
-                toast(r?.source ? 'Metadata refreshed' : 'No better match found', r?.source ? 'success' : 'info')
+                toast(r?.source ? 'Metadata Refreshed' : 'No Better Match Found', r?.source ? 'success' : 'info')
                 reload()
               }}
               className="grid h-7 w-7 place-items-center rounded-full hover:bg-elevated"
