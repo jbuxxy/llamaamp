@@ -4,7 +4,7 @@
 // stats, and mirrors progress back into Plex so other Plex apps resume too.
 import type { Hono } from 'hono'
 import type { Book, BookDetail, BookProgress, Bookmark, Chapter, ListeningStats } from '../shared/types'
-import { type BookMeta, absCoverFetch, absEnabled, absQuickMatch, absSetSeries, absItemSummary, allCachedMeta, cachedMeta, enrich, enrichInBackground, isAllowedCoverUrl, score } from './abs'
+import { absCoverFetch, absEnabled, absItemGone, absItemSummary, absQuickMatch, absSetSeries, allCachedMeta, cachedMeta, enrich, enrichInBackground, isAllowedCoverUrl, score, type BookMeta } from './abs'
 import { Plex, type PlexTag, type Raw, toTrack } from './plex'
 import { absAllProgress, absAuth, absItemProgress, absPushProgress, durationsMatch, linkAbs, unlinkAbs } from './abs-sync'
 import { allowAttempt } from './guests'
@@ -392,7 +392,10 @@ export function bookRoutes(app: Hono<{ Variables: { session: Session; plex: Plex
   const editable = async (c: { get: (k: 'session') => Session; req: { param: (k: 'id') => string } }) => {
     const s = c.get('session')
     if (!(await isServerOwner(s))) return { error: 'Only the server owner can edit books', status: 403 as const }
-    const meta = cachedMeta(c.req.param('id'))
+    const id = c.req.param('id')
+    let meta = cachedMeta(id)
+    // ABS no longer has the item it was matched to (a rescan re-created it under a new id): find it again first
+    if (meta?.source === 'abs-item' && meta.absItemId && (await absItemGone(meta.absItemId))) meta = await reEnrich(s, id)
     if (meta?.source !== 'abs-item' || !meta.absItemId) return { error: 'This book isn’t matched to an Audiobookshelf item', status: 409 as const }
     return { s, itemId: meta.absItemId }
   }
