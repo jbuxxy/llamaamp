@@ -8,6 +8,8 @@ import { AmbientSplit } from '../components/Ambient'
 import { PlayerLayout } from '../components/PlayerLayout'
 import { cx, ErrorNote, IconButton, Loading, Marquee, Modal, Segmented, Spinner } from '../components/ui'
 import { ReadingLlama } from '../components/ReadingLlama'
+import { ShelfStack } from '../components/BookStack'
+import { type ShelfEntry, stackEntries } from '../lib/stacks'
 import { DownloadButton, OnDeviceShelf } from '../components/Downloads'
 import { loadBook, useDownloads } from '../offline/downloads'
 import { Api } from '../lib/api'
@@ -49,12 +51,10 @@ function ShelfBook({ b }: { b: Book }) {
   )
 }
 
-function Shelf({ books }: { books: Book[] }) {
+function Shelf({ entries }: { entries: ShelfEntry[] }) {
   return (
     <div className="shelf-row">
-      {books.map((b) => (
-        <ShelfBook key={b.id} b={b} />
-      ))}
+      {entries.map((e) => (e.books.length > 1 ? <ShelfStack key={e.key} entry={e} /> : <ShelfBook key={e.key} b={e.front} />))}
     </div>
   )
 }
@@ -218,18 +218,24 @@ export function BookshelfPage() {
     })
   }, [data, filter, q])
 
+  // Versions of one book share a spot on the shelf, as a stack
+  const entries = useMemo(() => stackEntries(items), [items])
+  const shelfCount = useMemo(() => stackEntries(data?.items ?? []).length, [data])
+
   const groups = useMemo(() => {
     if (view === 'shelves') return null
-    const m = new Map<string, Book[]>()
-    for (const b of items) {
+    const m = new Map<string, ShelfEntry[]>()
+    for (const e of entries) {
+      const b = e.front
       const k = view === 'authors' ? b.author || 'Unknown' : b.series?.name
       if (!k) continue
-      m.set(k, [...(m.get(k) ?? []), b])
+      m.set(k, [...(m.get(k) ?? []), e])
     }
     const out = [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]))
-    if (view === 'series') for (const [, list] of out) list.sort((a, b) => Number.parseFloat(a.series?.sequence ?? '0') - Number.parseFloat(b.series?.sequence ?? '0'))
+    const seq = (e: ShelfEntry) => Number.parseFloat(e.front.series?.sequence ?? '0')
+    if (view === 'series') for (const [, list] of out) list.sort((a, b) => seq(a) - seq(b))
     return out
-  }, [items, view])
+  }, [entries, view])
 
   if (data && !data.configured) {
     return (
@@ -249,7 +255,7 @@ export function BookshelfPage() {
         <div className="flex items-end justify-between gap-3">
           <div>
             <h1 className="font-display text-5xl">Audiobooks</h1>
-            <span className="text-sm text-fg-3">{data?.items.length ?? 0} books on the shelf</span>
+            <span className="text-sm text-fg-3">{shelfCount} books on the shelf</span>
           </div>
           <ReadingLlama className="-mb-7 w-[150px] shrink-0 drop-shadow-2xl sm:-mb-10 sm:w-[230px]" />
         </div>
@@ -295,13 +301,13 @@ export function BookshelfPage() {
       </div>
       {loading && <Loading />}
       {error && (hasDownloads ? <p className="text-fg-3">Can't reach the server: the full shelf comes back with signal.</p> : <ErrorNote message={error} retry={reload} />)}
-      {!groups && <Shelf books={items} />}
+      {!groups && <Shelf entries={entries} />}
       {groups?.map(([name, list]) => (
         <section key={name}>
           <h2 className="font-display mb-3 text-2xl">
             {name} <span className="text-base text-fg-3">· {list.length}</span>
           </h2>
-          <Shelf books={list} />
+          <Shelf entries={list} />
         </section>
       ))}
       {groups && !groups.length && <p className="text-fg-3">{view === 'series' ? 'No series info yet — connect Audiobookshelf for series metadata.' : 'Nothing here.'}</p>}
@@ -369,6 +375,7 @@ export function BookPage() {
           <div className="space-y-0.5 text-fg-2">
             <div>by <span className="font-medium text-fg">{book.author}</span></div>
             {book.narrator && <div>Narrated by <span className="text-fg">{book.narrator}</span></div>}
+            {book.version && book.version !== book.narrator && <div className="text-sm text-fg-3">Version: {book.version}</div>}
             <div className="text-sm text-fg-3">
               {[fmtHours(duration), `${chapters.length} chapters`, book.year, book.publisher].filter(Boolean).join(' · ')}
             </div>

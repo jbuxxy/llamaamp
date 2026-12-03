@@ -18,6 +18,8 @@ import { fmtTime } from '../lib/format'
 import type { Book, BookDetail, RoomState, Track } from '@/shared/types'
 import { useBook, useCurrentChapter } from '../store/book'
 import { useMe } from './AuthGate'
+import { FloatingVersions, StackBadge, StackPeek, versionName } from './BookStack'
+import { type ShelfEntry, stackEntries } from '../lib/stacks'
 import { AmbientSplit } from './Ambient'
 import { DjOverlay, LLAMA_WIDTH, useDriveLlama } from './DjOverlay'
 import { PlayerLayout } from './PlayerLayout'
@@ -238,6 +240,35 @@ function BookTile({ b, busy, playing, onPick, className, badge, children }: { b:
   )
 }
 
+/** Versions of one book as one big tile: tap it and they float out; pick one to play it. */
+function StackTile({ entry, busy, playingId, onPick }: { entry: ShelfEntry; busy: string | null; playingId?: string; onPick: (id: string) => void }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [open, setOpen] = useState(false)
+  const b = entry.front
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={cx('min-w-0 self-start text-left transition-opacity active:scale-[0.98]', open && 'opacity-0')}
+        aria-haspopup="dialog"
+        aria-label={`${b.title}, ${entry.books.length} Versions`}
+      >
+        <span ref={ref} className="relative block aspect-square">
+          <StackPeek entry={entry} w={400} className="rounded-xl" />
+          <BookCover book={b} w={400} spine={false} className="relative aspect-square w-full rounded-xl" />
+          {entry.books.some((x) => x.id === busy) && <span className="absolute inset-0 grid place-items-center rounded-xl bg-black/60"><Spinner /></span>}
+          {entry.books.some((x) => x.id === playingId) && <span className="font-display absolute left-2 top-2 rounded-full bg-brand px-2.5 py-0.5 text-sm text-black">Playing</span>}
+          <StackBadge n={entry.books.length} className="bottom-2 right-2 text-sm" />
+        </span>
+        <span className="font-display mt-1.5 line-clamp-2 text-lg leading-tight text-fg short:text-sm">{b.title}</span>
+        <span className="block truncate text-sm text-fg-3 short:text-xs">{entry.books.length} Versions</span>
+      </button>
+      {open && <FloatingVersions entry={entry} anchor={ref} maxSize={230} onClose={() => setOpen(false)} onChoose={(x) => onPick(x.id)} />}
+    </>
+  )
+}
+
 /** Every audiobook as a big tile: what you're in the middle of first, finished ones last. */
 function BookPicks({ done }: { done: () => void }) {
   const { data, loading } = useAsync(() => Api.books('titleSort'), [])
@@ -263,7 +294,8 @@ function BookPicks({ done }: { done: () => void }) {
     return (
       <BookTile
         key={b.id}
-        b={b}
+        // A version: say which one where the author goes
+        b={b.stack ? { ...b, author: versionName(b) } : b}
         busy={busy === b.id}
         playing={b.id === playingId}
         onPick={() => void pick(b.id)}
@@ -291,7 +323,11 @@ function BookPicks({ done }: { done: () => void }) {
       {!!rest.length && (
         <section>
           {!!started.length && <h3 className="font-display mb-2 text-2xl text-fg-2 short:text-lg">All Books</h3>}
-          <div className={BOOK_GRID}>{rest.map(tile)}</div>
+          <div className={BOOK_GRID}>
+            {stackEntries(rest).map((e) =>
+              e.books.length > 1 ? <StackTile key={e.key} entry={e} busy={busy} playingId={playingId} onPick={(id) => void pick(id)} /> : tile(e.front),
+            )}
+          </div>
         </section>
       )}
     </div>

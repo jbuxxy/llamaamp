@@ -12,6 +12,7 @@ import { db } from './db'
 import { isServerOwner } from './nowplaying'
 import type { Session } from './sessions'
 import { writePlayerState } from './state'
+import { bookFolders, editionName, folderKey, folderLabel, withoutLabel, workKey } from './versions'
 
 type ProgressRow = { bookId: string; trackId: string; offset: number; position: number; duration: number; finished: number; speed: number | null; updatedAt: number }
 const toProgress = (r: ProgressRow): BookProgress => ({
@@ -127,6 +128,49 @@ function saveProgressRow(accountId: number, bookId: string, p: { trackId: string
 const coverThumb = new Map<string, string>()
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+/** The folder a book's files are in (from its tracks), for telling copies apart. */
+const folderOf = (tracks: Raw[]): string | undefined => {
+  const f: string | undefined = tracks[0]?.Media?.[0]?.Part?.[0]?.file
+  return f ? f.slice(0, f.lastIndexOf('/')) : undefined
+}
+
+/** Stack versions of one book (versions.ts): titles lose their version label, and each copy in a stack of two or more
+ *  gets the stack's key, and the one opened or listened to last is in front. */
+async function stackShelf(accountId: number, books: Book[], folders: Map<string, string>) {
+  // Albums sharing one folder are books in a collection, not copies: those go by their own titles
+  const perFolder = new Map<string, number>()
+  for (const b of books) {
+    const f = folders.get(b.id)
+    if (f) perFolder.set(f, (perFolder.get(f) ?? 0) + 1)
+  }
+  const byKey = new Map<string, Book[]>()
+  for (const b of books) {
+    const f = folders.get(b.id)
+    const { title, label } = withoutLabel(b.title, b.narrator?.split(/,\s*/) ?? [])
+    b.title = title
+    // What sets it apart: an edition ("Full Cast"), else its narrator as its album or folder names them
+    b.version = editionName(title, f?.split('/').slice(-2).join(' ')) ?? label ?? folderLabel(f, title)
+    const key = (f && perFolder.get(f) === 1 ? folderKey(f, b.author) : '') || workKey(title, b.author, b.series?.sequence)
+    if (!key) continue
+    const list = byKey.get(key)
+    if (list) list.push(b)
+    else byKey.set(key, [b])
+  }
+  const stacks = [...byKey].filter(([, l]) => l.length > 1)
+  if (!stacks.length) return
+  const opened = new Map(
+    (await db.all<{ bookId: string; openedAt: number }>('SELECT bookId, openedAt FROM book_opens WHERE accountId = ?', accountId)).map((r) => [r.bookId, r.openedAt]),
+  )
+  const last = (b: Book) => Math.max(opened.get(b.id) ?? 0, b.progress?.updatedAt ?? 0)
+  for (const [key, list] of stacks) {
+    const front = list.reduce((a, b) => (last(b) > last(a) ? b : a))
+    for (const b of list) {
+      b.stack = key
+      if (b === front) b.stackFront = true
+    }
+  }
+}
+
 export function bookRoutes(app: Hono<{ Variables: { session: Session; plex: Plex } }>) {
   app.get('/api/books', async (c) => {
     const s = c.get('session')
@@ -147,7 +191,10 @@ export function bookRoutes(app: Hono<{ Variables: { session: Session; plex: Plex
     const metas = allCachedMeta()
     // Synced with Audiobookshelf: show where you got to in ABS when that's newer (opening the book adopts it)
     const auth = await absAuth(s)
-    const absProg = auth ? await absAllProgress(auth) : null
+    const [absProg, folders] = await Promise.all([
+      auth ? absAllProgress(auth) : null,
+      bookFolders(plex, s.bookSectionId as string).catch(() => new Map<string, string>()),
+    ])
     const items = raw.items.map((m) => {
       const id = String(m.ratingKey)
       const meta = metas.get(id) ?? null
@@ -158,7 +205,8 @@ export function bookRoutes(app: Hono<{ Variables: { session: Session; plex: Plex
       }
       return withMeta(toBook(m, p), meta)
     })
-    enrichInBackground(items.map((b) => ({ id: b.id, title: b.title, author: b.author })))
+    enrichInBackground(items.map((b) => ({ id: b.id, title: b.title, author: b.author, folder: folders.get(b.id) })))
+    await stackShelf(s.accountId, items, folders)
     return c.json({ configured: true, items })
   })
 
@@ -213,10 +261,17 @@ export function bookRoutes(app: Hono<{ Variables: { session: Session; plex: Plex
     const id = c.req.param('id')
     const [meta0, kids] = await Promise.all([plex.metadata(id), plex.children(id)])
     if (!meta0) return c.json({ error: 'Not found' }, 404)
+    // Opened: the front of its stack of versions on the shelf (versions.ts)
+    db.later(
+      'INSERT INTO book_opens (accountId, bookId, openedAt) VALUES (?, ?, ?) ON CONFLICT (accountId, bookId) DO UPDATE SET openedAt = excluded.openedAt',
+      s.accountId,
+      id,
+      Date.now(),
+    )
     const tracks = kids.filter((k) => k.type === 'track')
     const [built, meta] = await Promise.all([
       buildChapters(plex, tracks),
-      Promise.race([enrich(id, meta0.title, meta0.parentTitle ?? ''), new Promise<null>((r) => setTimeout(() => r(null), 6000))]),
+      Promise.race([enrich(id, meta0.title, meta0.parentTitle ?? '', false, folderOf(tracks)), new Promise<null>((r) => setTimeout(() => r(null), 6000))]),
     ])
     const duration = tracks.reduce((a, t) => a + Number(t.duration ?? 0), 0)
     let chapters = built
@@ -264,9 +319,13 @@ export function bookRoutes(app: Hono<{ Variables: { session: Session; plex: Plex
     }
     const bookmarks = await db.all<Bookmark & { accountId?: number }>('SELECT * FROM bookmarks WHERE accountId = ? AND bookId = ? ORDER BY position', s.accountId, id)
     const plexNarrator = ((meta0.Writer ?? meta0.Director ?? []) as PlexTag[]).map((t) => t.tag).join(', ') || undefined
+    const base = withMeta({ ...toBook(meta0, progress), narrator: plexNarrator }, meta)
+    const { title: plainTitle, label } = withoutLabel(base.title, [...(base.narrator?.split(/,\s*/) ?? []), ...(meta?.narrators ?? [])])
     const detail: BookDetail = {
       book: {
-        ...withMeta({ ...toBook(meta0, progress), narrator: plexNarrator }, meta),
+        ...base,
+        title: plainTitle,
+        version: label,
         summary: meta?.description || meta0.summary || undefined,
         genres: meta?.genres?.length ? meta.genres : ((meta0.Genre ?? []) as PlexTag[]).map((g) => g.tag),
         publisher: meta?.publisher || meta0.studio || undefined,
@@ -302,9 +361,10 @@ export function bookRoutes(app: Hono<{ Variables: { session: Session; plex: Plex
   /** Re-run the Audiobookshelf match / metadata lookup for one book. */
   app.post('/api/books/:id/refresh-metadata', async (c) => {
     const plex = bookPlex(c.get('session'))
-    const m = plex ? await plex.metadata(c.req.param('id')) : null
+    const id = c.req.param('id')
+    const [m, kids] = plex ? await Promise.all([plex.metadata(id), plex.children(id).catch(() => [] as Raw[])]) : [null, [] as Raw[]]
     if (!m) return c.json({ error: 'Not found' }, 404)
-    const meta = await enrich(c.req.param('id'), m.title, m.parentTitle ?? '', true)
+    const meta = await enrich(id, m.title, m.parentTitle ?? '', true, folderOf(kids.filter((k) => k.type === 'track')))
     return c.json({ ok: true, source: meta?.source ?? null })
   })
 
@@ -318,8 +378,8 @@ export function bookRoutes(app: Hono<{ Variables: { session: Session; plex: Plex
   }
   const reEnrich = async (s: Session, id: string) => {
     const plex = bookPlex(s)
-    const m = plex ? await plex.metadata(id) : null
-    return m ? await enrich(id, m.title, m.parentTitle ?? '', true) : null
+    const [m, kids] = plex ? await Promise.all([plex.metadata(id), plex.children(id).catch(() => [] as Raw[])]) : [null, [] as Raw[]]
+    return m ? await enrich(id, m.title, m.parentTitle ?? '', true, folderOf(kids.filter((k) => k.type === 'track'))) : null
   }
 
   /** ABS Quick Match for one book: fills its missing series, number and other details from Audible. */

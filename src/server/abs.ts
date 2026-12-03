@@ -25,6 +25,8 @@ export interface BookMeta {
   /** chapter marks in whole-book milliseconds */
   chapters?: { title: string; start: number; end: number }[]
   duration?: number
+  /** the ABS item's folder, relative to its library */
+  relPath?: string
 }
 
 // The server's connection to ABS (an admin API key): reads metadata and mints each user's personal key when they connect
@@ -117,20 +119,28 @@ function fromItem(item: Any): BookMeta {
     coverUrl: item.media?.coverPath ? `abs:${item.id}` : undefined,
     chapters: (item.media?.chapters ?? []).map((c: Any) => ({ title: c.title, start: Math.round(c.start * 1000), end: Math.round(c.end * 1000) })),
     duration: item.media?.duration ? Math.round(item.media.duration * 1000) : undefined,
+    relPath: item.relPath || undefined,
   }
 }
 
-async function lookupItem(title: string, author: string): Promise<BookMeta | null> {
-  let best: { item: Any; s: number } | null = null
+/** Is this ABS folder (relative to its library) the Plex folder? */
+const sameFolder = (plexFolder: string | undefined, relPath: string | undefined) => !!plexFolder && !!relPath && (plexFolder === relPath || plexFolder.endsWith(`/${relPath}`))
+
+// Several copies of one book (narrations) have the same title: the one in the same folder as the Plex copy wins.
+async function lookupItem(title: string, author: string, folder?: string): Promise<BookMeta | null> {
+  let best: { item: Any; s: number; here: boolean } | null = null
+  // A version's album carries its label ("The Hobbit (Andy Serkis)"), which ABS's title search doesn't find
+  const q = title.replace(/\s*\([^()]*\)\s*$/, '') || title
   for (const lib of await libraries()) {
-    const r = await abs<{ book?: { libraryItem: Any }[] }>(`/api/libraries/${lib}/search?q=${encodeURIComponent(title)}&limit=8`)
+    const r = await abs<{ book?: { libraryItem: Any }[] }>(`/api/libraries/${lib}/search?q=${encodeURIComponent(q)}&limit=8`)
     for (const { libraryItem } of r?.book ?? []) {
       const m = libraryItem.media?.metadata ?? {}
       const s = score(title, author, m.title ?? '', m.authorName ?? (m.authors ?? []).map((a: Any) => a.name).join(' '))
-      if (!best || s > best.s) best = { item: libraryItem, s }
+      const here = sameFolder(folder, libraryItem.relPath)
+      if (!best || (here && !best.here) || (here === best.here && s > best.s)) best = { item: libraryItem, s, here }
     }
   }
-  if (!best || best.s < 0.62) return null
+  if (!best || (!best.here && best.s < 0.62)) return null
   const full = await abs<Any>(`/api/items/${best.item.id}?expanded=1`)
   return fromItem(full ?? best.item)
 }
@@ -195,10 +205,13 @@ function refreshKnown(plexId: string, known: BookMeta) {
   inflight.set(plexId, p)
 }
 
-export function enrich(plexId: string, title: string, author: string, force = false): Promise<BookMeta | null> {
+/** ABS's metadata for a Plex book. folder (where Plex has its files) picks the right copy when ABS holds several. */
+export function enrich(plexId: string, title: string, author: string, force = false, folder?: string): Promise<BookMeta | null> {
   if (!absEnabled()) return Promise.resolve(null)
   const at = fetchedAt.get(plexId)
   const known = metaCache.get(plexId) ?? null
+  // Matched to another copy's ABS item (before copies were told apart, or the book moved): look again
+  if (known?.relPath && folder && !sameFolder(folder, known.relPath)) force = true
   if (at !== undefined && !force) {
     // A match older than a day is re-read in the background (series fixed in ABS or by Llibro), served as-is meanwhile
     if (known && Date.now() - at > REFRESH_HIT_MS && !inflight.has(plexId)) refreshKnown(plexId, known)
@@ -207,7 +220,7 @@ export function enrich(plexId: string, title: string, author: string, force = fa
   const running = inflight.get(plexId)
   if (running) return running
   const p = (async () => {
-    const meta = (await lookupItem(title, author)) ?? (await lookupProvider(title, author))
+    const meta = (await lookupItem(title, author, folder)) ?? (await lookupProvider(title.replace(/\s*\([^()]*\)\s*$/, '') || title, author))
     const now = Date.now()
     fetchedAt.set(plexId, now)
     db.later(
@@ -247,10 +260,10 @@ export async function absQuickMatch(itemId: string): Promise<boolean> {
 }
 
 /** Warm the cache in the background so the bookshelf fills in series/covers without blocking. */
-const queue: { id: string; title: string; author: string }[] = []
+const queue: { id: string; title: string; author: string; folder?: string }[] = []
 const queued = new Set<string>()
 let workers = 0
-export function enrichInBackground(books: { id: string; title: string; author: string }[]) {
+export function enrichInBackground(books: { id: string; title: string; author: string; folder?: string }[]) {
   if (!absEnabled()) return
   for (const b of books) {
     const at = fetchedAt.get(b.id)
@@ -262,7 +275,7 @@ export function enrichInBackground(books: { id: string; title: string; author: s
     workers++
     void (async () => {
       for (let b = queue.shift(); b; b = queue.shift()) {
-        await enrich(b.id, b.title, b.author).catch(() => null)
+        await enrich(b.id, b.title, b.author, false, b.folder).catch(() => null)
         queued.delete(b.id)
       }
       workers--

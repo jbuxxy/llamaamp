@@ -265,6 +265,12 @@ export interface Book {
   subtitle?: string
   narrator?: string
   series?: { name: string; sequence?: string }
+  /** Versions of one book (narrations, editions) share a stack key; only set when there are several on the shelf */
+  stack?: string
+  /** This copy is the stack's front cover: the one opened or listened to last */
+  stackFront?: boolean
+  /** What sets this copy apart, from its folder or album ("Andy Serkis") */
+  version?: string
 }
 
 /** One navigable chapter. Multi-file books: one per file. Single .m4b: embedded chapter marks. */
