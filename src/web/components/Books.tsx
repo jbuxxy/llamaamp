@@ -21,10 +21,10 @@ export function BookCover({
   className,
   spine = true,
   glow,
-}: { book: Pick<Book, 'id' | 'title'>; w?: number; className?: string; spine?: boolean; glow?: boolean }) {
+}: { book: Pick<Book, 'id' | 'title' | 'coverV'>; w?: number; className?: string; spine?: boolean; glow?: boolean }) {
   const [ok, setOk] = useState(true)
   const art = ok ? (
-    <img src={offlineCover(book.id) ?? bookCoverUrl(book.id, w)} alt={book.title} loading="lazy" decoding="async" onError={() => setOk(false)} className="absolute inset-0 h-full w-full object-cover" />
+    <img src={offlineCover(book.id) ?? bookCoverUrl(book.id, w, book.coverV)} alt={book.title} loading="lazy" decoding="async" onError={() => setOk(false)} className="absolute inset-0 h-full w-full object-cover" />
   ) : (
     <div className="font-display absolute inset-0 grid place-items-center bg-gradient-to-br from-brand-muted to-elevated p-3 text-center text-xl text-fg">{book.title}</div>
   )
