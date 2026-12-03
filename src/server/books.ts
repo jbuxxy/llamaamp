@@ -56,10 +56,20 @@ function absIsNewer(a: { currentTime: number; isFinished: boolean; lastUpdate: n
   return differs && a.lastUpdate > ours.updatedAt + 5000
 }
 
+/** A short tag for where a book's cover comes from (see Book.coverV) */
+const coverTag = (meta: BookMeta | null) => {
+  const u = meta?.coverUrl
+  if (!u) return undefined
+  let h = 0
+  for (let i = 0; i < u.length; i++) h = (h * 31 + u.charCodeAt(i)) | 0
+  return (h >>> 0).toString(36)
+}
+
 function withMeta(b: Book, meta: BookMeta | null): Book {
   if (!meta) return b
   return {
     ...b,
+    coverV: coverTag(meta),
     subtitle: meta.subtitle ?? b.subtitle,
     narrator: meta.narrators?.length ? meta.narrators.join(', ') : b.narrator,
     series: meta.series ?? b.series,
@@ -352,7 +362,9 @@ export function bookRoutes(app: Hono<{ Variables: { session: Session; plex: Plex
     if (!res?.ok) {
       const plex = bookPlex(s)
       const thumb = coverThumb.get(id) ?? (plex ? ((await plex.metadata(id).catch(() => null))?.thumb as string | undefined) : undefined)
-      if (plex && thumb) return plex.artResponse(thumb, w, 86400)
+      // Plex's own art: only until the book is matched (its cover URL changes then, see Book.coverV), or briefly when the
+      // match's cover didn't load, so a phone doesn't keep it for a day
+      if (plex && thumb) return plex.artResponse(thumb, w, meta?.coverUrl ? 300 : 3600)
     }
     if (!res?.ok || !res.body) return c.body(null, 404)
     return new Response(res.body, { headers: { 'content-type': res.headers.get('content-type') ?? 'image/jpeg', 'cache-control': 'private, max-age=86400' } })

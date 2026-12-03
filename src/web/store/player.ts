@@ -651,7 +651,7 @@ if ('mediaSession' in navigator) {
       lastId = id
       const isBook = !!s.book
       const thumb = isBook ? null : s.current.thumb
-      const art = isBook ? (offlineCover(s.book!.book.id) ?? bookCoverUrl(s.book!.book.id, 512)) : artUrl(thumb ?? undefined, 512)
+      const art = isBook ? (offlineCover(s.book!.book.id) ?? bookCoverUrl(s.book!.book.id, 512, s.book!.book.coverV)) : artUrl(thumb ?? undefined, 512)
       const meta = {
         title: isBook ? s.book!.book.title : s.current.title,
         artist: isBook ? s.book!.book.author : s.current.artist,

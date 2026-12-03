@@ -320,7 +320,7 @@ export async function downloadBook(detail: BookDetail) {
   const id = detail.book.id
   if (!(await roomFor(sizeOf(detail.tracks)))) return
   await kvSet(`book:${id}`, detail)
-  const cover = await fetch(bookCoverUrl(id, 600)).then((r) => (r.ok ? r.blob() : null)).catch(() => null)
+  const cover = await fetch(bookCoverUrl(id, 600, detail.book.coverV)).then((r) => (r.ok ? r.blob() : null)).catch(() => null)
   if (cover) await kvSet(`cover:${id}`, cover)
   add({ key: id, kind: 'book', id, title: detail.book.title, subtitle: detail.book.author, trackIds: detail.tracks.map((t) => t.id) }, detail.tracks)
 }

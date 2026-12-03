@@ -43,4 +43,4 @@ export function fmtHours(ms: number): string {
   return h ? `${h}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`
 }
 
-export const bookCoverUrl = (id: string, w = 400) => `/api/books/${id}/cover?w=${w}`
+export const bookCoverUrl = (id: string, w = 400, v?: string) => `/api/books/${id}/cover?w=${w}${v ? `&v=${v}` : ''}`

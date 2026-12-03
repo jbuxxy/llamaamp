@@ -269,6 +269,9 @@ export interface Book {
   stack?: string
   /** This copy is the stack's front cover: the one opened or listened to last */
   stackFront?: boolean
+  /** Which cover it has: changes when its source does (Plex's until matched to Audiobookshelf), so a cached cover
+   *  isn't kept past it */
+  coverV?: string
   /** What sets this copy apart, from its folder or album ("Andy Serkis") */
   version?: string
 }
