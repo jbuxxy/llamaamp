@@ -68,6 +68,28 @@ export function useTheme() {
   }, [theme])
 }
 
+/** useState kept for the browser session: a page comes back as you left it (the Bookshelf's view, say). */
+export function useSessionState<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => {
+    try {
+      const raw = sessionStorage.getItem(`llamaamp:${key}`)
+      return raw === null ? initial : (JSON.parse(raw) as T)
+    } catch {
+      return initial
+    }
+  })
+  const set = useCallback(
+    (next: T) => {
+      setV(next)
+      try {
+        sessionStorage.setItem(`llamaamp:${key}`, JSON.stringify(next))
+      } catch {}
+    },
+    [key],
+  )
+  return [v, set]
+}
+
 export function useDebounced<T>(value: T, ms = 250): T {
   const [v, setV] = useState(value)
   useEffect(() => {
@@ -77,22 +99,56 @@ export function useDebounced<T>(value: T, ms = 250): T {
   return v
 }
 
-/** Tiny fetch hook with cancellation. */
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | undefined; error: string | null; loading: boolean; reload: () => void } {
-  const [state, setState] = useState<{ data: T | undefined; error: string | null; loading: boolean }>({ data: undefined, error: null, loading: true })
+// What a page showed last (useAsync's cache key): in memory, and in sessionStorage so it outlives a reload of the
+// app (iOS can reload a home-screen app on Back). Coming back to a page shows it at once, where you left it.
+const shown = new Map<string, unknown>()
+const STORE = 'llamaamp:shown:'
+function cached<T>(key: string | undefined): T | undefined {
+  if (!key) return undefined
+  if (shown.has(key)) return shown.get(key) as T
+  try {
+    const raw = sessionStorage.getItem(STORE + key)
+    if (raw) {
+      const v = JSON.parse(raw) as T
+      shown.set(key, v)
+      return v
+    }
+  } catch {}
+  return undefined
+}
+function remember(key: string | undefined, v: unknown) {
+  if (!key) return
+  shown.set(key, v)
+  try {
+    const raw = JSON.stringify(v)
+    if (raw.length < 1_500_000) sessionStorage.setItem(STORE + key, raw)
+  } catch {}
+}
+
+/** Tiny fetch hook with cancellation. With a cache key, the last result shows at once (loading stays false) while
+ *  a fresh one loads in the background. */
+export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], cacheKey?: string): { data: T | undefined; error: string | null; loading: boolean; reload: () => void } {
+  const [state, setState] = useState<{ data: T | undefined; error: string | null; loading: boolean }>(() => {
+    const data = cached<T>(cacheKey)
+    return { data, error: null, loading: data === undefined }
+  })
   const [n, setN] = useState(0)
   useEffect(() => {
     let live = true
-    setState((s) => ({ ...s, loading: true, error: null }))
+    const had = cached<T>(cacheKey)
+    setState((s) => (had !== undefined ? { data: had, error: null, loading: false } : { ...s, loading: true, error: null }))
     fn().then(
-      (data) => live && setState({ data, error: null, loading: false }),
-      (e: Error) => live && setState({ data: undefined, error: e.message, loading: false }),
+      (data) => {
+        remember(cacheKey, data)
+        if (live) setState({ data, error: null, loading: false })
+      },
+      (e: Error) => live && setState((s) => ({ data: had !== undefined ? s.data : undefined, error: e.message, loading: false })),
     )
     return () => {
       live = false
     }
     // biome-ignore lint/correctness/useExhaustiveDependencies: caller-supplied deps
-  }, [...deps, n])
+  }, [...deps, n, cacheKey])
   return { ...state, reload: () => setN((x) => x + 1) }
 }
 

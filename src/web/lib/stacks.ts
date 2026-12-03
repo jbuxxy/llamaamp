@@ -57,8 +57,8 @@ const GAP = 20
 const EDGE = 16
 const HEAD = 72
 
-/** Where n covers float out of a stack at origin to: a gentle fan above it (or below, or in the middle of the screen,
- *  wherever there's room), as big as fits, in rows when they don't fit in one. */
+/** Where n covers float out of a stack (origin) to: a gentle fan in the middle of the screen, as big as fits, in
+ *  rows when they don't fit in one. */
 export function floatLayout(n: number, origin: Box, view: { width: number; height: number }, maxSize = 170): FloatLayout {
   const room = view.width - EDGE * 2
   let size = Math.min(maxSize, (room - GAP * (n - 1)) / n)
@@ -67,14 +67,9 @@ export function floatLayout(n: number, origin: Box, view: { width: number; heigh
   const rows = Math.ceil(n / perRow)
   const blockW = perRow * size + (perRow - 1) * GAP
   const blockH = rows * (size + FLOAT_LABEL) + (rows - 1) * GAP
-  const ox = origin.left + origin.width / 2
-  const cx = Math.min(Math.max(ox, blockW / 2 + EDGE), view.width - blockW / 2 - EDGE)
-  // Above the stack if it fits under the heading; else below it; else the middle of the screen
-  let top = origin.top - 28 - blockH
-  if (top < HEAD + EDGE) {
-    top = origin.top + origin.height + 28 + HEAD
-    if (top + blockH > view.height - EDGE) top = Math.max(HEAD + EDGE, (view.height - blockH + HEAD) / 2)
-  }
+  // Always the middle of the screen, heading and all, wherever the stack is: they fly there from it
+  const cx = view.width / 2
+  const top = Math.max(HEAD + EDGE, (view.height - blockH + HEAD) / 2)
   const slots: FloatSlot[] = []
   for (let i = 0; i < n; i++) {
     const row = Math.floor(i / perRow)

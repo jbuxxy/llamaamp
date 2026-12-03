@@ -14,7 +14,7 @@ import { DownloadButton, OnDeviceShelf } from '../components/Downloads'
 import { loadBook, useDownloads } from '../offline/downloads'
 import { Api } from '../lib/api'
 import { fmtTime, fmtHours } from '../lib/format'
-import { useAsync, useLayout, useOpenPlayer } from '../lib/hooks'
+import { useAsync, useLayout, useOpenPlayer, useSessionState } from '../lib/hooks'
 import { chapterAt, useBook, useCurrentChapter } from '../store/book'
 import { usePlayer } from '../store/player'
 import { toast } from '../store/toast'
@@ -199,12 +199,12 @@ type View = 'shelves' | 'authors' | 'series'
 
 export function BookshelfPage() {
   const { me, refresh } = useMe()
-  const [sort, setSort] = useState('titleSort')
-  const [filter, setFilter] = useState<Filter>('all')
-  const [view, setView] = useState<View>('shelves')
-  const [q, setQ] = useState('')
+  const [sort, setSort] = useSessionState('shelf:sort', 'titleSort')
+  const [filter, setFilter] = useSessionState<Filter>('shelf:filter', 'all')
+  const [view, setView] = useSessionState<View>('shelf:view', 'shelves')
+  const [q, setQ] = useSessionState('shelf:q', '')
   const [picker, setPicker] = useState(false)
-  const { data, error, loading, reload } = useAsync(() => Api.books(sort), [sort, me.bookSectionId])
+  const { data, error, loading, reload } = useAsync(() => Api.books(sort), [sort, me.bookSectionId], `books:${me.bookSectionId}:${sort}`)
   const hasDownloads = useDownloads((s) => Object.keys(s.items).length > 0)
 
   const items = useMemo(() => {

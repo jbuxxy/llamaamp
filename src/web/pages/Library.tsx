@@ -214,16 +214,16 @@ function RoomHomeCard() {
 export function HomePage() {
   const guestRoom = useRoom((s) => s.role === 'guest' && !!s.room)
   const hasMusic = !!useMe().me.sectionId
-  const { data, error, loading, reload } = useAsync(() => Api.home(), [])
+  const { data, error, loading, reload } = useAsync(() => Api.home(), [], 'home')
   const hasMusicDownloads = useDownloads((s) => Object.values(s.items).some((d) => d.kind !== 'book'))
   // First card cycles: the playlist you were last listening to, then DJ Llama's daily mixes
   // (or LlamaAmp's own daily mix when DJ Llama hasn't made any).
-  const lists = useAsync(() => Promise.all([Api.playlists(), Api.playerState().catch(() => null)]), [])
+  const lists = useAsync(() => Promise.all([Api.playlists(), Api.playerState().catch(() => null)]), [], 'home:lists')
   const djMixes = lists.data ? djDailyMixes(lists.data[0]) : undefined
   const lastPl = lists.data?.[1]?.playlistId ? lists.data[0].find((p) => p.id === lists.data?.[1]?.playlistId && p.trackCount > 0) : undefined
   const slots: Playlist[] = [...(lastPl ? [lastPl] : []), ...(djMixes ?? []).filter((p) => p.id !== lastPl?.id)]
   const needOwn = !!djMixes && !djMixes.length
-  const own = useAsync(() => (needOwn ? Api.mix('daily') : Promise.resolve(null)), [needOwn])
+  const own = useAsync(() => (needOwn ? Api.mix('daily') : Promise.resolve(null)), [needOwn], needOwn ? 'home:own-mix' : undefined)
   const ownCovers = mixCovers(own.data?.tracks)
   const ownOnly = !slots.length
   // own mix sits at the end of the cycle (or cycles its own covers when it's all there is)
@@ -395,7 +395,7 @@ export function LibraryPage() {
 // ---------- Playlists ----------
 
 export function PlaylistsPage() {
-  const { data, error, loading, reload } = useAsync(() => Api.playlists(), [])
+  const { data, error, loading, reload } = useAsync(() => Api.playlists(), [], 'playlists')
   return (
     <div>
       <h1 className="font-display mb-6 text-5xl">Playlists</h1>
@@ -408,7 +408,7 @@ export function PlaylistsPage() {
 
 export function PlaylistPage() {
   const { id = '' } = useParams()
-  const { data, error, loading, reload } = useAsync(() => Api.playlist(id), [id])
+  const { data, error, loading, reload } = useAsync(() => Api.playlist(id), [id], `playlist:${id}`)
   if (loading) return <Loading />
   if (error || !data) return <ErrorNote message={error ?? 'Not found'} retry={reload} />
   const { playlist: p, tracks } = data
@@ -473,7 +473,7 @@ export function ArtistsPage() {
 
 export function ArtistPage() {
   const { id = '' } = useParams()
-  const { data, error, loading, reload } = useAsync(() => Api.artist(id), [id])
+  const { data, error, loading, reload } = useAsync(() => Api.artist(id), [id], `artist:${id}`)
   if (loading) return <Loading />
   if (error || !data) return <ErrorNote message={error ?? 'Not found'} retry={reload} />
   const { artist, albums, topTracks } = data
@@ -523,7 +523,7 @@ export function AlbumsPage() {
 
 export function AlbumPage() {
   const { id = '' } = useParams()
-  const { data, error, loading, reload } = useAsync(() => Api.album(id), [id])
+  const { data, error, loading, reload } = useAsync(() => Api.album(id), [id], `album:${id}`)
   if (loading) return <Loading />
   if (error || !data) return <ErrorNote message={error ?? 'Not found'} retry={reload} />
   const { album, tracks } = data
@@ -556,7 +556,7 @@ export function AlbumPage() {
  * artists to be worth a tile). Each tile shows how many artists it covers.
  */
 export function GenresPage() {
-  const { data, error, loading, reload } = useAsync(() => Api.genres(), [])
+  const { data, error, loading, reload } = useAsync(() => Api.genres(), [], 'genres')
   const hues = [142, 199, 271, 340, 38, 12, 172, 220]
   const tiles = (list: Genre[], big: boolean) => (
     <div className={cx('grid gap-3', big ? 'grid-cols-[repeat(auto-fill,minmax(170px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(150px,1fr))]')}>
@@ -595,7 +595,7 @@ export function GenresPage() {
 export function GenrePage() {
   const { id = '' } = useParams()
   const name = new URLSearchParams(useLocation().search).get('name') ?? 'Genre'
-  const { data, error, loading, reload } = useAsync(() => Api.genre(id), [id])
+  const { data, error, loading, reload } = useAsync(() => Api.genre(id), [id], `genre:${id}`)
   const roomGuest = useRoom((st) => st.role === 'guest' && !!st.room)
   const [starting, setStarting] = useState(false)
   const radio = async () => {

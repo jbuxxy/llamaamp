@@ -70,13 +70,67 @@ function useNav(items: NavItem[]): NavItem[] {
   return visible
 }
 
-/** New page = start at the top of the scrolling area (Back/Forward keep their place). The player always opens at the top. */
+// Where each page was scrolled to, by history entry (sessionStorage: it outlives a reload of the app on Back)
+const SCROLLS = 'llamaamp:scroll'
+function scrolls(): Record<string, number> {
+  try {
+    return JSON.parse(sessionStorage.getItem(SCROLLS) ?? '{}')
+  } catch {
+    return {}
+  }
+}
+
+/** A new page starts at the top of the scrolling area; Back and Forward return to where you were on it, once the
+ *  page is tall enough again. The player always opens at the top. */
 function useScrollReset(ref: RefObject<HTMLElement | null>) {
-  const { pathname } = useLocation()
+  const { pathname, key } = useLocation()
   const navType = useNavigationType()
+  // Remember this page's place as it scrolls
   useEffect(() => {
-    if (navType !== 'POP' || pathname === '/now') ref.current?.scrollTo({ top: 0 })
-  }, [pathname, navType, ref])
+    const el = ref.current
+    if (!el) return
+    let frame = 0
+    const save = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const all = scrolls()
+        all[key] = el.scrollTop
+        const keys = Object.keys(all)
+        for (const k of keys.slice(0, Math.max(0, keys.length - 50))) delete all[k]
+        try {
+          sessionStorage.setItem(SCROLLS, JSON.stringify(all))
+        } catch {}
+      })
+    }
+    el.addEventListener('scroll', save, { passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      el.removeEventListener('scroll', save)
+    }
+  }, [key, ref])
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const want = navType === 'POP' && pathname !== '/now' ? (scrolls()[key] ?? 0) : 0
+    el.scrollTo({ top: want })
+    if (!want) return
+    // The page may still be loading: keep trying until it's tall enough, or you scroll yourself
+    let frame = 0
+    const until = Date.now() + 3000
+    const stop = () => cancelAnimationFrame(frame)
+    const tryIt = () => {
+      if (el.scrollHeight - el.clientHeight >= want - 1) return el.scrollTo({ top: want })
+      if (Date.now() < until) frame = requestAnimationFrame(tryIt)
+    }
+    frame = requestAnimationFrame(tryIt)
+    el.addEventListener('touchstart', stop, { passive: true, once: true })
+    el.addEventListener('wheel', stop, { passive: true, once: true })
+    return () => {
+      stop()
+      el.removeEventListener('touchstart', stop)
+      el.removeEventListener('wheel', stop)
+    }
+  }, [pathname, key, navType, ref])
 }
 
 function SearchBox({ className, autoFocus }: { className?: string; autoFocus?: boolean }) {

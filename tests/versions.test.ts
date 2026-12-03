@@ -67,18 +67,18 @@ describe('floating versions', () => {
   const inside = (l: ReturnType<typeof floatLayout>, v: { width: number; height: number }) =>
     l.slots.every((s) => s.x - l.size / 2 >= 0 && s.x + l.size / 2 <= v.width && s.y - l.size / 2 >= 0 && s.y + l.size / 2 <= v.height)
 
-  test('they float above the stack, on screen, side by side', () => {
+  test('they float to the middle of the screen, side by side', () => {
     const l = floatLayout(3, { left: 20, top: 600, width: 94, height: 94 }, phone)
     expect(inside(l, phone)).toBe(true)
     expect(new Set(l.slots.map((s) => Math.round(s.y - Math.abs(s.rotate) * (14 / 6)))).size).toBe(1) // one row
-    expect(l.slots.every((s) => s.y < 600)).toBe(true)
+    expect(Math.abs(l.slots[1].y - phone.height / 2)).toBeLessThan(80)
     expect(l.slots[0].rotate).toBeLessThan(0) // fanned
   })
 
-  test('a stack at the top of the screen: they float below it', () => {
-    const l = floatLayout(3, { left: 140, top: 10, width: 94, height: 94 }, phone)
-    expect(inside(l, phone)).toBe(true)
-    expect(l.slots.every((s) => s.y - l.size / 2 > 104)).toBe(true)
+  test('wherever the stack is, the same place', () => {
+    const low = floatLayout(3, { left: 20, top: 600, width: 94, height: 94 }, phone)
+    const high = floatLayout(3, { left: 140, top: 10, width: 94, height: 94 }, phone)
+    expect(high).toEqual(low)
   })
 
   test('more than fit in a row wrap, and still stay on screen', () => {
