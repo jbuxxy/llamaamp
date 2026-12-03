@@ -12,7 +12,7 @@ import { db } from './db'
 import { isServerOwner } from './nowplaying'
 import type { Session } from './sessions'
 import { writePlayerState } from './state'
-import { bookFolders, editionName, folderKey, folderLabel, withoutLabel, workKey } from './versions'
+import { bookFolders, cachedFolder, editionName, folderKey, folderLabel, withoutLabel, workKey } from './versions'
 
 type ProgressRow = { bookId: string; trackId: string; offset: number; position: number; duration: number; finished: number; speed: number | null; updatedAt: number }
 const toProgress = (r: ProgressRow): BookProgress => ({
@@ -355,7 +355,15 @@ export function bookRoutes(app: Hono<{ Variables: { session: Session; plex: Plex
     const s = c.get('session')
     const id = c.req.param('id')
     const w = Math.min(1200, Math.max(60, Number(c.req.query('w') ?? 400) || 400))
-    const meta = cachedMeta(id)
+    let meta = cachedMeta(id)
+    // Not matched yet (a book just added, or a version just split out of a merged album): wait a moment for the
+    // Audiobookshelf lookup, which the shelf has usually started already, rather than hand out Plex's art. A book ABS
+    // has no match for answers at once (misses are remembered).
+    if (!meta && absEnabled()) {
+      const plex = bookPlex(s)
+      const m = plex ? await plex.metadata(id).catch(() => null) : null
+      if (m) meta = await Promise.race([enrich(id, m.title, m.parentTitle ?? '', false, cachedFolder(id)).catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), 5000))])
+    }
     let res: Response | null = null
     if (meta?.coverUrl?.startsWith('abs:')) res = await absCoverFetch(meta.coverUrl.slice(4), w).catch(() => null)
     else if (meta?.coverUrl && isAllowedCoverUrl(meta.coverUrl)) res = await fetch(meta.coverUrl, { signal: AbortSignal.timeout(8000) }).catch(() => null)

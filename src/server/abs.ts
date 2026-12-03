@@ -132,7 +132,7 @@ async function lookupItem(title: string, author: string, folder?: string): Promi
   // A version's album carries its label ("The Hobbit (Andy Serkis)"), which ABS's title search doesn't find
   const q = title.replace(/\s*\([^()]*\)\s*$/, '') || title
   for (const lib of await libraries()) {
-    const r = await abs<{ book?: { libraryItem: Any }[] }>(`/api/libraries/${lib}/search?q=${encodeURIComponent(q)}&limit=8`)
+    const r = await abs<{ book?: { libraryItem: Any }[] }>(`/api/libraries/${lib}/search?q=${encodeURIComponent(q)}&limit=25`)
     for (const { libraryItem } of r?.book ?? []) {
       const m = libraryItem.media?.metadata ?? {}
       const s = score(title, author, m.title ?? '', m.authorName ?? (m.authors ?? []).map((a: Any) => a.name).join(' '))
@@ -213,14 +213,23 @@ export function enrich(plexId: string, title: string, author: string, force = fa
   // Matched to another copy's ABS item (before copies were told apart, or the book moved): look again
   if (known?.relPath && folder && !sameFolder(folder, known.relPath)) force = true
   if (at !== undefined && !force) {
-    // A match older than a day is re-read in the background (series fixed in ABS or by Llibro), served as-is meanwhile
-    if (known && Date.now() - at > REFRESH_HIT_MS && !inflight.has(plexId)) refreshKnown(plexId, known)
+    // A match older than a day is looked at again in the background, served as-is meanwhile: an ABS item is re-read
+    // (series fixed in ABS or by Llibro); one found only through a provider is looked for in ABS again, which may hold
+    // the book by now
+    if (known && Date.now() - at > REFRESH_HIT_MS && !inflight.has(plexId)) {
+      if (known.source === 'abs-lookup') void lookup(plexId, title, author, folder, known).catch(() => null)
+      else refreshKnown(plexId, known)
+    }
     if (known || Date.now() - at < RETRY_MISS_MS) return Promise.resolve(known)
   }
-  const running = inflight.get(plexId)
-  if (running) return running
+  return inflight.get(plexId) ?? lookup(plexId, title, author, folder)
+}
+
+/** Find a book in ABS, else through ABS's provider, and remember the answer. keep: the match to hold on to when this
+ *  finds nothing. */
+function lookup(plexId: string, title: string, author: string, folder?: string, keep: BookMeta | null = null): Promise<BookMeta | null> {
   const p = (async () => {
-    const meta = (await lookupItem(title, author, folder)) ?? (await lookupProvider(title.replace(/\s*\([^()]*\)\s*$/, '') || title, author))
+    const meta = (await lookupItem(title, author, folder)) ?? (await lookupProvider(title.replace(/\s*\([^()]*\)\s*$/, '') || title, author)) ?? keep
     const now = Date.now()
     fetchedAt.set(plexId, now)
     db.later(

@@ -35,6 +35,15 @@ export async function bookFolders(plex: Plex, sectionId: string): Promise<Map<st
   return hit?.map.size ? hit.map : loading
 }
 
+/** A book's folder, if a shelf load has learnt it already (no Plex call). */
+export function cachedFolder(bookId: string): string | undefined {
+  for (const { map } of folderCache.values()) {
+    const f = map.get(bookId)
+    if (f) return f
+  }
+  return undefined
+}
+
 // ---------- the work key ----------
 const fold = (s: string) =>
   s
