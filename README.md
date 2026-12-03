@@ -29,7 +29,7 @@ their own Plex account; friends without one join a jukebox room with a code.
 | Jukebox | 4-letter rooms over WebSockets, QR invites, guest search of the host's library, upvotes, the "sandwich" priority queue (requests interleave, then the playlist resumes at savedIndex + 1) |
 | Sharing | PWA Web Share Target (Android) plus link paste (iOS): Spotify / YouTube Music / Apple Music / Deezer / Tidal / Plex links are fuzzy-matched to the library |
 | Ambient | Album-art colour (8×8 canvas) or a car interior preset, pulsing with the bass |
-| Audiobooks | Bookshelf with progress, Continue Listening, author/series shelves; speed (per book, pitch-preserved), skip back/forward, chapters (embedded m4b marks or Audiobookshelf), sleep timer (minutes / end of chapter), bookmarks with notes, smart rewind, progress synced to Plex, weekly stats + streak |
+| Audiobooks | Bookshelf with progress, Continue Listening, author/series shelves, versions of a book (narrations, editions) stacked, the one you opened last in front; speed (per book, pitch-preserved), skip back/forward, chapters (embedded m4b marks or Audiobookshelf), sleep timer (minutes / end of chapter), bookmarks with notes, smart rewind, progress synced to Plex, weekly stats + streak |
 | Resume anywhere | The player state is saved server-side; any device reopens paused at the same spot |
 | Layouts | Desktop, Tesla full-screen, Tesla drive (auto when the browser is windowed), phone portrait, phone landscape; System/Dark/Light themes; first-visit install walkthrough |
 | Link cards | Open Graph and Twitter tags for iMessage etc.; `/room/CODE` invites show the room name, host and now-playing |

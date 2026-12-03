@@ -67,6 +67,8 @@ const SCHEMA: string[] = [
   id TEXT PRIMARY KEY, accountId INTEGER NOT NULL, bookId TEXT NOT NULL, trackId TEXT NOT NULL, offset INTEGER NOT NULL,
   position INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', createdAt INTEGER NOT NULL)`,
   'CREATE TABLE IF NOT EXISTS listening (accountId INTEGER NOT NULL, day TEXT NOT NULL, ms INTEGER NOT NULL, PRIMARY KEY (accountId, day))',
+  // When each account last opened each book: the front of a stack of versions (versions.ts)
+  'CREATE TABLE IF NOT EXISTS book_opens (accountId INTEGER NOT NULL, bookId TEXT NOT NULL, openedAt INTEGER NOT NULL, PRIMARY KEY (accountId, bookId))',
   // Dashboards paired for the now-playing feed (nowplaying.ts): the key's hash only
   'CREATE TABLE IF NOT EXISTS dashboards (id TEXT PRIMARY KEY, name TEXT NOT NULL, keyHash TEXT NOT NULL, webhookUrl TEXT, createdAt INTEGER NOT NULL)',
   // "Just Ask" free-text stations resolved by DJ Llama's brain: the matched tracks, cached per library so a
