@@ -42,6 +42,14 @@ app.use('*', async (c, next) => {
   if (secureCookies) c.header('Strict-Transport-Security', 'max-age=31536000')
 })
 
+// ---------- slow API calls go in the log (to see what makes a page slow to load) ----------
+app.use('/api/*', async (c, next) => {
+  const t0 = performance.now()
+  await next()
+  const ms = Math.round(performance.now() - t0)
+  if (ms >= 700) console.log(`[slow] ${c.req.method} ${new URL(c.req.url).pathname} ${c.res.status} ${ms}ms`)
+})
+
 // ---------- CSRF: state-changing requests must carry our header (forces a CORS preflight cross-site) ----------
 app.use('/api/*', async (c, next) => {
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && c.req.header('x-llamaamp') !== '1') {
