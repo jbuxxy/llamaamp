@@ -63,7 +63,8 @@ export function ShelfStack({ entry }: { entry: ShelfEntry }) {
         ref={ref}
         type="button"
         onClick={() => setOpen(true)}
-        className={cx('lift relative mb-0 block aspect-square w-full text-left transition-opacity', open && 'opacity-0')}
+        // No aspect-square here: WebKit makes a square button 19px taller than its square cover, dropping the plank
+        className={cx('lift relative mb-0 block w-full text-left transition-opacity', open && 'opacity-0')}
         title={`${front.title} — ${books.length} Versions`}
         aria-haspopup="dialog"
         aria-label={`${front.title}, ${books.length} Versions`}
