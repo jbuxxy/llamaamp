@@ -185,14 +185,26 @@ export async function absItemSummary(itemId: string): Promise<{ title: string; a
 export const allCachedMeta = () => metaCache
 export const cachedMeta = (plexId: string) => metaCache.get(plexId) ?? null
 
-/** Re-read a matched book from ABS. An ABS item is read by its id; on any failure the copy we have is kept. */
-function refreshKnown(plexId: string, known: BookMeta) {
+/** True when ABS no longer has the item (deleted, or re-created under a new id by a rescan). Not on other failures. */
+export async function absItemGone(itemId: string): Promise<boolean> {
+  if (!absEnabled()) return false
+  return (await absCall(serverKey, `/api/items/${encodeURIComponent(itemId)}`)).status === 404
+}
+
+/** Re-read a matched book from ABS. An ABS item is read by its id; when ABS no longer has it, the book is looked for
+ *  again (an item re-created by a rescan has a new id); on any other failure the copy we have is kept. */
+function refreshKnown(plexId: string, known: BookMeta, title: string, author: string, folder?: string) {
   if (known.source !== 'abs-item' || !known.absItemId) {
     fetchedAt.set(plexId, Date.now())
     return
   }
   const p = (async () => {
-    const full = await abs<Any>(`/api/items/${encodeURIComponent(known.absItemId as string)}?expanded=1`)
+    const r = await absCall<Any>(serverKey, `/api/items/${encodeURIComponent(known.absItemId as string)}?expanded=1`)
+    if (r.status === 404) {
+      inflight.delete(plexId)
+      return lookup(plexId, title, author, folder, known)
+    }
+    const full = r.data
     const meta = full?.media ? fromItem(full) : known
     const now = Date.now()
     fetchedAt.set(plexId, now)
@@ -218,7 +230,7 @@ export function enrich(plexId: string, title: string, author: string, force = fa
     // the book by now
     if (known && Date.now() - at > REFRESH_HIT_MS && !inflight.has(plexId)) {
       if (known.source === 'abs-lookup') void lookup(plexId, title, author, folder, known).catch(() => null)
-      else refreshKnown(plexId, known)
+      else refreshKnown(plexId, known, title, author, folder)
     }
     if (known || Date.now() - at < RETRY_MISS_MS) return Promise.resolve(known)
   }
