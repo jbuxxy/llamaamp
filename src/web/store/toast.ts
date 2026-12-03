@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { uiText } from '../lib/uiText'
 
 export interface ToastAction {
   label: string
@@ -19,7 +20,10 @@ interface ToastStore {
 let n = 0
 export const useToasts = create<ToastStore>((set, get) => ({
   toasts: [],
-  push: (message, kind = 'info', action) => {
+  push: (raw, kind = 'info', action) => {
+    // Title Case and no emoji, whoever wrote it (server errors included): see uiText
+    const message = uiText(raw)
+    if (action) action = { ...action, label: uiText(action.label) }
     if (get().toasts.some((t) => t.message === message)) return // same error from two paths (e.g. REST + socket)
     const id = ++n
     set((s) => ({ toasts: [...s.toasts.slice(-3), { id, message, kind, action }] }))

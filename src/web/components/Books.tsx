@@ -5,6 +5,7 @@ import { useScrub } from '../lib/hooks'
 import type { Book, BookDetail, Bookmark, Chapter, Me } from '@/shared/types'
 import { Api } from '../lib/api'
 import { bookCoverUrl, fmtTime, fmtHours } from '../lib/format'
+import { inProgress } from '../lib/bookProgress'
 import { offlineCover } from '../offline/downloads'
 import { bookPosition, chapterAt, currentChapter, sendBookmarkDelete, sendBookmarkNote, SPEEDS, useBook } from '../store/book'
 import { usePlayer } from '../store/player'
@@ -42,8 +43,8 @@ export function BookCover({
 export const bookPct = (b: Book) => (b.progress ? (b.progress.finished ? 1 : b.progress.duration ? b.progress.position / b.progress.duration : 0) : 0)
 
 /** Books you're in the middle of, most recent first. */
-export const booksInProgress = (books: Book[]) =>
-  books.filter((b) => b.progress && !b.progress.finished && b.progress.position > 0).sort((a, b) => b.progress!.updatedAt - a.progress!.updatedAt)
+/** Books under way, the latest first (see lib/bookProgress) */
+export const booksInProgress = inProgress
 
 /** "12 min left": whole minutes, rounded up so it never promises less than there is */
 const minutesLeft = (ms: number) => {
