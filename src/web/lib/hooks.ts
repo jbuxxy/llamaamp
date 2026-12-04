@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSettings } from '../store/settings'
 import { isDriving, resumeDrive, useDriveMode } from './driving'
@@ -90,13 +90,17 @@ export function useSessionState<T>(key: string, initial: T): [T, (v: T) => void]
   return [v, set]
 }
 
-/** How long a popup left alone stays open in Drive */
-export const DRIVE_POPUP_MS = 6000
+/** How long a popup left alone stays open on a player */
+export const PLAYER_POPUP_MS = 6000
 
-/** Drive: an open popup left alone closes itself (fading away) after ms. Any touch, drag, scroll or key starts the wait
- *  again, so one being used stays. Elsewhere it does nothing. */
-export function useIdleClose(open: boolean, onClose: () => void, ms = DRIVE_POPUP_MS) {
-  const drive = useLayout() === 'drive'
+/** Inside a player view (the full player, the player bar's controls; Drive always): popups there close themselves. */
+export const PlayerPopups = createContext(false)
+
+/** On a player (PlayerPopups, or Drive): an open popup left alone closes itself (fading away) after ms. Any touch,
+ *  drag, scroll or key starts the wait again, so one being used stays. Elsewhere it does nothing. */
+export function useIdleClose(open: boolean, onClose: () => void, ms = PLAYER_POPUP_MS) {
+  const onPlayer = useContext(PlayerPopups)
+  const drive = useLayout() === 'drive' || onPlayer
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   useEffect(() => {

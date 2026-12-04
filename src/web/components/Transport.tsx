@@ -1,5 +1,5 @@
 import { Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward, SlidersHorizontal, Volume1, Volume2, VolumeX } from 'lucide-react'
-import { useOpenPlayer, useScrub } from '../lib/hooks'
+import { PlayerPopups, useOpenPlayer, useScrub } from '../lib/hooks'
 import { diag } from '../lib/driving'
 import { type ReactNode, useEffect, useState } from 'react'
 import type { Chapter } from '@/shared/types'
@@ -182,12 +182,14 @@ function BookTransportBar() {
         <BookControls />
         <BookScrubber />
       </div>
-      <div className="flex items-center justify-end gap-2">
-        <SpeedButton />
-        <SleepButton />
-        <BookmarkButton />
-        <VolumeControl className="hidden 2xl:flex" />
-      </div>
+      <PlayerPopups.Provider value>
+        <div className="flex items-center justify-end gap-2">
+          <SpeedButton />
+          <SleepButton />
+          <BookmarkButton />
+          <VolumeControl className="hidden 2xl:flex" />
+        </div>
+      </PlayerPopups.Provider>
     </div>
   )
 }
