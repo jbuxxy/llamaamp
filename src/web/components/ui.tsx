@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { artUrl } from '../lib/format'
+import { useIdleClose } from '../lib/hooks'
 import { useToasts } from '../store/toast'
 
 export function cx(...c: (string | false | null | undefined)[]) {
@@ -258,6 +259,7 @@ export function Modal({ open, onClose, children, className }: { open: boolean; o
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
   }, [onClose])
+  useIdleClose(open, onClose)
   // Portal to <body>: a parent with backdrop-filter (the frosted settings cards)
   // would otherwise become the containing block and trap the modal under later cards.
   return createPortal(

@@ -1,7 +1,7 @@
 import { Bookmark as BookmarkIcon, Check, Gauge, Mic, Moon, Pause, Play, Plus, RotateCcw, RotateCw, SkipBack, SkipForward, StickyNote, Trash2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
-import { useScrub } from '../lib/hooks'
+import { useIdleClose, useScrub } from '../lib/hooks'
 import type { Book, BookDetail, Bookmark, Chapter, Me } from '@/shared/types'
 import { Api } from '../lib/api'
 import { bookCoverUrl, fmtTime, fmtHours } from '../lib/format'
@@ -161,11 +161,22 @@ function Popover({ open, onClose, children, className }: { open: boolean; onClos
     setTimeout(() => document.addEventListener('pointerdown', h), 0)
     return () => document.removeEventListener('pointerdown', h)
   }, [open, onClose])
-  if (!open) return null
+  useIdleClose(open, onClose)
   return (
-    <div data-popover className={cx('absolute bottom-full z-50 mb-2 rounded-2xl border border-line bg-elevated p-3 shadow-2xl', className)}>
-      {children}
-    </div>
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          data-popover
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: { duration: 0.5 } }}
+          transition={{ duration: 0.15 }}
+          className={cx('absolute bottom-full z-50 mb-2 rounded-2xl border border-line bg-elevated p-3 shadow-2xl', className)}
+        >
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
   )
 }
 

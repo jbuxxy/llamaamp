@@ -8,6 +8,7 @@ import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import type { Book } from '@/shared/types'
+import { useIdleClose } from '../lib/hooks'
 import { type Box, FLOAT_LABEL, type FloatLayout, floatLayout, type ShelfEntry } from '../lib/stacks'
 import { BookCover, bookPct } from './Books'
 import { cx } from './ui'
@@ -183,6 +184,8 @@ export function FloatingVersions({
   // Escape closes; the page under it stays put
   const closeRef = useRef(close)
   closeRef.current = close
+  // In Drive, left alone they settle back into the stack
+  useIdleClose(true, () => closeRef.current())
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === 'Escape' && closeRef.current()
     addEventListener('keydown', h)

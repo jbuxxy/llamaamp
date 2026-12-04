@@ -302,9 +302,11 @@ export function SettingsPage() {
         {me.bookSectionId && <AbsSync />}
       </Card>
 
-      <Card title="Downloads">
-        <DownloadsSettings />
-      </Card>
+      {!isTesla() && (
+        <Card title="Downloads">
+          <DownloadsSettings />
+        </Card>
+      )}
 
       <Card title="Ambient Lighting">
         <AmbientControls />
