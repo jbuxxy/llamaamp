@@ -13,12 +13,21 @@ import { RoomDrawer, useGuestRoom } from '../components/RoomPlayer'
 import { Controls, NowPlayingMeta, Scrubber, TrackLines, VolumeControl } from '../components/Transport'
 import { Cover, IconButton, Marquee, Modal } from '../components/ui'
 import { qualityLabel } from '../lib/format'
-import { useLayout } from '../lib/hooks'
+import { PlayerPopups, useLayout } from '../lib/hooks'
 import { usePlayer } from '../store/player'
 import { useRoom } from '../store/room'
 import { BookNowPlaying } from './Books'
 
+// The player: popups opened on it fade away when left alone (useIdleClose)
 export function NowPlayingPage() {
+  return (
+    <PlayerPopups.Provider value>
+      <NowPlaying />
+    </PlayerPopups.Provider>
+  )
+}
+
+function NowPlaying() {
   const isBook = usePlayer((s) => !!s.book)
   // A guest's player is the room
   const guestRoom = useGuestRoom()

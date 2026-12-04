@@ -151,7 +151,7 @@ const sheetMotion = {
 }
 
 function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
-  // Left alone, it fades away; closed with X it slides down
+  // Left alone, it fades away (Drive is a player: useIdleClose); closed with X it slides down
   const [faded, setFaded] = useState(false)
   useEffect(() => {
     if (open) setFaded(false)
