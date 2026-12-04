@@ -64,7 +64,14 @@ function useBookClock() {
   return { book, chapter, pos, total, chPos, chDur: chapter?.duration ?? 0, speed, leftReal: (total - pos) / speed }
 }
 
-export function BookScrubber({ big = false }: { big?: boolean }) {
+/** The whole book's time left, at the current speed ("18h 55m left") */
+export function BookTimeLeft() {
+  const { leftReal } = useBookClock()
+  return <>{fmtHours(leftReal)} left</>
+}
+
+/** compact: the chapter's slider alone (the player bar, which shows the rest beside it) */
+export function BookScrubber({ big = false, compact = false }: { big?: boolean; compact?: boolean }) {
   const { book, chapter, chPos, chDur, pos, total, leftReal, speed } = useBookClock()
   const seekBook = usePlayer((s) => s.seekBook)
   const { drag, setDrag, ref } = useScrub((v) => chapter && seekBook(chapter.bookStart + v))
@@ -88,7 +95,7 @@ export function BookScrubber({ big = false }: { big?: boolean }) {
         />
         <span className={big ? 'w-16' : 'w-12'}>-{fmtTime(chDur - shown)}</span>
       </div>
-      <div className={cx('flex items-center gap-3 text-fg-3', big ? 'text-sm' : 'text-[11px]')}>
+      {!compact && <div className={cx('flex items-center gap-3 text-fg-3', big ? 'text-sm' : 'text-[11px]')}>
         <span className="min-w-0 flex-1 truncate">
           Ch {chapter.index + 1} of {book.chapters.length} · {minutesLeft((chDur - shown) / speed)}
         </span>
@@ -98,7 +105,7 @@ export function BookScrubber({ big = false }: { big?: boolean }) {
         <span className="tabular-nums">
           {fmtHours(leftReal)} left{speed !== 1 ? ` at ${speed}×` : ''}
         </span>
-      </div>
+      </div>}
     </div>
   )
 }

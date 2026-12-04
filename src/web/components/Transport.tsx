@@ -7,7 +7,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { fmtTime, qualityLabel } from '../lib/format'
 import { usePlayer } from '../store/player'
 import { useSettings } from '../store/settings'
-import { BookControls, BookCover, BookmarkButton, BookScrubber, PlayPauseButton, SleepButton, SpeedButton } from './Books'
+import { BookControls, BookCover, BookmarkButton, BookScrubber, BookTimeLeft, PlayPauseButton, SleepButton, SpeedButton } from './Books'
 import { EqPanel } from './EqPanel'
 import { LikeStar } from './LikeStar'
 import { RotateCcw } from 'lucide-react'
@@ -175,18 +175,24 @@ function BookTransportBar() {
         <div className="min-w-0">
           <div className="font-display truncate text-xl">{book.book.title}</div>
           <div className="truncate text-sm text-fg-2">{book.book.author}</div>
-          {ch && <div className="truncate text-xs text-brand">{ch.title}</div>}
+          <div className="truncate text-xs">
+            {ch && <span className="text-brand">{ch.title} · </span>}
+            <span className="text-fg-3">
+              <BookTimeLeft />
+            </span>
+          </div>
         </div>
       </button>
-      <div className="flex w-[min(44vw,560px)] flex-col items-center gap-1">
+      {/* Controls and the chapter's slider only: the chapter and time left are on the left, the speed on the right */}
+      <div className="flex w-[min(40vw,520px)] flex-col items-center gap-1.5">
         <BookControls />
-        <BookScrubber />
+        <BookScrubber compact />
       </div>
       <PlayerPopups.Provider value>
-        <div className="flex items-center justify-end gap-2">
-          <SpeedButton />
-          <SleepButton />
-          <BookmarkButton />
+        <div className="flex min-w-0 items-center justify-end gap-2">
+          <SpeedButton icon />
+          <SleepButton icon />
+          <BookmarkButton icon />
           <VolumeControl className="hidden 2xl:flex" />
         </div>
       </PlayerPopups.Provider>
