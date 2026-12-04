@@ -8,7 +8,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Api } from '../lib/api'
 import { type MixKind, playMix } from '../lib/mixes'
-import { isPhone, useAsync, useShort } from '../lib/hooks'
+import { isPhone, useAsync, useIdleClose, useShort } from '../lib/hooks'
 import { usePlayer } from '../store/player'
 import { canRunRoom, useRoom } from '../store/room'
 import { useSettings } from '../store/settings'
@@ -144,15 +144,32 @@ function NextTile({ track, by, room, empty, emptyIcon, onClick }: { track: Track
   )
 }
 
+const sheetMotion = {
+  hidden: { y: '100%' },
+  shown: { y: 0, opacity: 1 },
+  gone: (faded: boolean) => (faded ? { opacity: 0, transition: { duration: 0.6 } } : { y: '100%' }),
+}
+
 function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+  // Left alone, it fades away; closed with X it slides down
+  const [faded, setFaded] = useState(false)
+  useEffect(() => {
+    if (open) setFaded(false)
+  }, [open])
+  useIdleClose(open, () => {
+    setFaded(true)
+    onClose()
+  })
   return (
-    <AnimatePresence>
+    <AnimatePresence custom={faded}>
       {open && (
         <motion.div
           className="safe-x absolute inset-0 z-30 flex flex-col bg-canvas/95 py-6 backdrop-blur-xl [--pad-x:1.5rem] short:py-3 short:[--pad-x:0.75rem]"
-          initial={{ y: '100%' }}
-          animate={{ y: 0 }}
-          exit={{ y: '100%' }}
+          custom={faded}
+          variants={sheetMotion}
+          initial="hidden"
+          animate="shown"
+          exit="gone"
           transition={{ type: 'spring', stiffness: 300, damping: 34 }}
         >
           <div className="mb-4 flex items-center justify-between short:mb-2">

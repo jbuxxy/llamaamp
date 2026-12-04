@@ -90,6 +90,31 @@ export function useSessionState<T>(key: string, initial: T): [T, (v: T) => void]
   return [v, set]
 }
 
+/** How long a popup left alone stays open in Drive */
+export const DRIVE_POPUP_MS = 6000
+
+/** Drive: an open popup left alone closes itself (fading away) after ms. Any touch, drag, scroll or key starts the wait
+ *  again, so one being used stays. Elsewhere it does nothing. */
+export function useIdleClose(open: boolean, onClose: () => void, ms = DRIVE_POPUP_MS) {
+  const drive = useLayout() === 'drive'
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  useEffect(() => {
+    if (!open || !drive) return
+    let t = setTimeout(() => closeRef.current(), ms)
+    const again = () => {
+      clearTimeout(t)
+      t = setTimeout(() => closeRef.current(), ms)
+    }
+    const events = ['pointerdown', 'pointermove', 'wheel', 'keydown', 'input', 'scroll'] as const
+    for (const e of events) document.addEventListener(e, again, { capture: true, passive: true })
+    return () => {
+      clearTimeout(t)
+      for (const e of events) document.removeEventListener(e, again, { capture: true })
+    }
+  }, [open, drive, ms])
+}
+
 export function useDebounced<T>(value: T, ms = 250): T {
   const [v, setV] = useState(value)
   useEffect(() => {

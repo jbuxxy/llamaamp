@@ -55,7 +55,8 @@ export function stateRoutes(app: Hono<{ Variables: { session: Session; plex: Ple
     return c.json({ ok: true })
   })
 
-  /** Called when a music track passes 90% — also scrobbles it to Plex. */
+  /** Called when a music track passes 90%: LlamaAmp's own play history. (Plex marks it played from the
+   *  player's timeline reports, src/server/plex-timeline.ts -- scrobbling here too would count it twice.) */
   app.post('/api/history', async (c) => {
     const s = c.get('session')
     const t = await c.req.json<Track & { requestedBy?: string }>()
@@ -73,7 +74,6 @@ export function stateRoutes(app: Hono<{ Variables: { session: Session; plex: Ple
       Date.now(),
       t.requestedBy ?? null,
     )
-    void c.get('plex').scrobble(String(t.id))
     return c.json({ ok: true })
   })
 

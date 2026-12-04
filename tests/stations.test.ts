@@ -112,3 +112,13 @@ describe('catalog', () => {
     expect(CATALOG.find((d) => d.id === 'jazz')!.available(withJazz, false)).toBe(true)
   })
 })
+
+test("the Christmas station leaves out albums for other holidays filed under Holiday", async () => {
+  const { christmasAlbum } = await import("../src/server/stations")
+  expect(christmasAlbum({ title: "Halloween Howls: Fun & Scary Music" })).toBe(false)
+  expect(christmasAlbum({ title: "Mickey\x27s Spooky Songs" })).toBe(false)
+  expect(christmasAlbum({ title: "A Charlie Brown Thanksgiving" })).toBe(false)
+  expect(christmasAlbum({ title: "Under the Mistletoe" })).toBe(true)
+  expect(christmasAlbum({ title: "These Are Special Times" })).toBe(true)
+  expect(christmasAlbum({ title: "A Christmas Album" })).toBe(true)
+})

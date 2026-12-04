@@ -20,6 +20,7 @@ import {
   totalBytes,
   useDownloads,
 } from '../offline/downloads'
+import { isTesla } from '../lib/format'
 import { useNet } from '../offline/net'
 import { BookCover } from './Books'
 import { Cover, cx, SectionTitle } from './ui'
@@ -85,12 +86,18 @@ function DownloadControl({ dkey, title, size, start }: { dkey: string; title: st
 const sizeOf = (tracks: Track[]) => (tracks.every((t) => t.size) ? tracks.reduce((n, t) => n + (t.size ?? 0), 0) : 0)
 
 /** Under a book's Play buttons. */
+// The car has signal wherever it drives and no use for offline copies: no downloading in the Tesla
 export function DownloadButton({ detail }: { detail: BookDetail }) {
+  if (isTesla()) return null
   return <DownloadControl dkey={detail.book.id} title={detail.book.title} size={sizeOf(detail.tracks)} start={() => void downloadBook(detail)} />
 }
 
 /** On an album or playlist page. Also keeps a downloaded playlist in step with Plex each time the page loads. */
-export function MusicDownloadButton({ kind, id, title, subtitle, thumb, tracks }: { kind: 'album' | 'playlist'; id: string; title: string; subtitle: string; thumb?: string; tracks: Track[] }) {
+export function MusicDownloadButton(p: { kind: 'album' | 'playlist'; id: string; title: string; subtitle: string; thumb?: string; tracks: Track[] }) {
+  return isTesla() ? null : <MusicDownload {...p} />
+}
+
+function MusicDownload({ kind, id, title, subtitle, thumb, tracks }: { kind: 'album' | 'playlist'; id: string; title: string; subtitle: string; thumb?: string; tracks: Track[] }) {
   const online = useNet((s) => s.online)
   useEffect(() => {
     if (online) void syncMusic(kind, id, tracks)

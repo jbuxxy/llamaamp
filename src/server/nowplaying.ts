@@ -22,6 +22,7 @@ import type { Context, Hono } from 'hono'
 import { dayKey } from './books'
 import { db } from './db'
 import { Plex } from './plex'
+import { positionNow, reportTimeline } from './plex-timeline'
 import type { Session } from './sessions'
 
 export interface Heartbeat {
@@ -81,9 +82,19 @@ export function deviceName(ua: string): string | null {
   return null
 }
 
+/** Forwards a music player's state to Plex, so the play lands in Plex's history (src/server/plex-timeline.ts). */
+function timeline(l: Live, state: 'playing' | 'paused' | 'stopped', position = l.position) {
+  if (l.mode !== 'music') return
+  reportTimeline(l.plex, { key: l.key, client: l.client, device: l.device }, { id: l.id, state, position, duration: l.duration })
+}
+
 function prune(now = Date.now()) {
   for (const [k, l] of live) {
-    if (now - l.at > (l.state === 'playing' ? PLAYING_STALE_MS : PAUSED_KEEP_MS)) live.delete(k)
+    if (now - l.at > (l.state === 'playing' ? PLAYING_STALE_MS : PAUSED_KEEP_MS)) {
+      // A player that went away mid-song (closed tab, lost signal) still ends its play in Plex.
+      timeline(l, 'stopped', positionNow(l, now))
+      live.delete(k)
+    }
   }
 }
 
@@ -122,6 +133,7 @@ export function recordHeartbeat(session: Pick<Session, 'accountId' | 'username' 
   const prev = live.get(key)
   if (hb.state === 'stopped') {
     if (!prev) return false
+    timeline(prev, 'stopped', positionNow(prev))
     live.delete(key)
     notify()
     return true
@@ -149,6 +161,9 @@ export function recordHeartbeat(session: Pick<Session, 'accountId' | 'username' 
     plex: { serverUrl: session.serverUrl, token: session.token, sectionId: session.sectionId },
   }
   live.set(key, next)
+  // A new track ends the last one in Plex where it got to, then starts this one.
+  if (prev && (prev.id !== next.id || prev.mode !== next.mode)) timeline(prev, 'stopped', positionNow(prev))
+  timeline(next, next.state)
   const changed = !prev || prev.state !== next.state || prev.id !== next.id || prev.title !== next.title
   if (changed) notify()
   return changed

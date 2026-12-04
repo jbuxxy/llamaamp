@@ -104,7 +104,7 @@ export async function byTrackFilter(plex: Plex, filter: Filter, size = 90): Prom
 
 /** Songs from albums that match an album-level filter (decade, mood, holiday genre): a few from each of a
  *  shuffled set of albums, most-played albums first for a taste lean. */
-async function byAlbumFilter(plex: Plex, filter: Filter, size = 60): Promise<Track[]> {
+async function byAlbumFilter(plex: Plex, filter: Filter, size = 60, keep: (album: Raw) => boolean = () => true): Promise<Track[]> {
   const [rnd, top] = await Promise.all([
     plex.list(9, { sort: 'random', size: 40, filters: filter }).catch(() => ({ items: [] as Raw[], total: 0 })),
     plex.list(9, { sort: 'viewCount:desc', size: 14, filters: filter }).catch(() => ({ items: [] as Raw[], total: 0 })),
@@ -113,7 +113,7 @@ async function byAlbumFilter(plex: Plex, filter: Filter, size = 60): Promise<Tra
   const albums: Raw[] = []
   for (const a of [...top.items, ...rnd.items]) {
     const k = String(a.ratingKey)
-    if (!seen.has(k)) {
+    if (!seen.has(k) && keep(a)) {
       seen.add(k)
       albums.push(a)
     }
@@ -298,6 +298,12 @@ const moodDef = (id: string, title: string, icon: string, moods: string[], genre
 
 const CHRISTMAS: string[] = ['christmas', 'xmas', 'holiday', 'holidays', 'carol', 'carols', 'santa', 'noel', 'festive']
 
+// Plex files every holiday album under one "Holiday" genre: "Halloween Howls: Fun & Scary
+// Music" played Ghostbusters on the Christmas station. Albums named for another holiday stay out.
+const OTHER_HOLIDAY = /\b(halloween|spooky|scary|haunted|horror|monster|monsters|trick or treat|thanksgiving|easter|valentine'?s?|st\.? patrick'?s?|independence day|4th of july|fourth of july)\b/i
+export const christmasAlbum = (album: { title?: unknown; parentTitle?: unknown }) =>
+  !OTHER_HOLIDAY.test(`${album.title ?? ''} ${album.parentTitle ?? ''}`)
+
 export const CATALOG: StationDef[] = [
   {
     id: 'christmas',
@@ -308,7 +314,7 @@ export const CATALOG: StationDef[] = [
     phrase: 'classic Christmas and holiday songs',
     build: (plex, vocab) => {
       const g = tagId(vocab.albumGenres, CHRISTMAS)
-      if (g) return byAlbumFilter(plex, { genre: g })
+      if (g) return byAlbumFilter(plex, { genre: g }, 60, christmasAlbum)
       const a = tagId(vocab.artistGenres, CHRISTMAS) ?? tagId(vocab.artistStyles, CHRISTMAS)
       if (a) return byTrackFilter(plex, { 'artist.genre': a })
       return Promise.resolve([])
