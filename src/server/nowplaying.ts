@@ -38,10 +38,14 @@ export interface Heartbeat {
   /** Plex image path */
   thumb?: string
   client?: string
+  /** Stable per device across launches (the player id is per tab / app launch). */
+  device?: string
 }
 
 interface Live {
   key: string
+  /** Who this player is to Plex: one per device, so Plex doesn't see a new device each launch. */
+  plexClient: string
   user: string
   mode: 'music' | 'book'
   id: string
@@ -85,7 +89,7 @@ export function deviceName(ua: string): string | null {
 /** Forwards a music player's state to Plex, so the play lands in Plex's history (src/server/plex-timeline.ts). */
 function timeline(l: Live, state: 'playing' | 'paused' | 'stopped', position = l.position) {
   if (l.mode !== 'music') return
-  reportTimeline(l.plex, { key: l.key, client: l.client, device: l.device }, { id: l.id, state, position, duration: l.duration })
+  reportTimeline(l.plex, { key: l.plexClient, client: l.client, device: l.device }, { id: l.id, state, position, duration: l.duration })
 }
 
 function prune(now = Date.now()) {
@@ -143,8 +147,13 @@ export function recordHeartbeat(session: Pick<Session, 'accountId' | 'username' 
   if (!prev && live.size >= MAX_LIVE) prune()
   if (!prev && live.size >= MAX_LIVE) return false
   const thumb = str(hb.thumb, 200)
+  const device = str(hb.device, 40)
+  const plexClient = /^[A-Za-z0-9_-]{6,40}$/.test(device)
+    ? createHash('sha256').update(`${session.accountId}|device|${device}`).digest('hex').slice(0, 16)
+    : key
   const next: Live = {
     key,
+    plexClient,
     user: session.username,
     mode: hb.mode,
     id: str(hb.id, 40),
