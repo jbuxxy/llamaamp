@@ -75,6 +75,7 @@ interface ResolvedServer {
 interface Resource {
   name: string
   provides: string
+  product?: string
   owned: boolean
   clientIdentifier: string
   accessToken: string
@@ -94,6 +95,14 @@ async function probe(url: string, token: string): Promise<boolean> {
 }
 
 /**
+ * A Plex Media Server in plex.tv's resource list. plex.tv sometimes lists a server's
+ * provides without "server" (seen as just "sync"), so the product name counts too.
+ */
+export function isPlexServer(r: { provides?: string; product?: string }): boolean {
+  return r.product === 'Plex Media Server' || (r.provides ?? '').split(',').includes('server')
+}
+
+/**
  * Find the Plex server this identity should use. Preference: PLEX_URL from the
  * environment (LAN, fastest), then local → direct remote → relay connections,
  * each verified live — plex.tv lists connections it can't always reach.
@@ -104,7 +113,7 @@ export async function resolveServer(identityToken: string): Promise<ResolvedServ
     signal: AbortSignal.timeout(8000),
   })
   if (!res.ok) throw new Error(`Plex resource lookup failed: ${res.status}`)
-  const all = ((await res.json()) as Resource[]).filter((r) => r.provides.split(',').includes('server'))
+  const all = ((await res.json()) as Resource[]).filter(isPlexServer)
   const server = env.plexMachineId
     ? all.find((r) => r.clientIdentifier === env.plexMachineId)
     : (all.find((r) => r.owned) ?? all[0])
