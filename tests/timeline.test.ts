@@ -71,3 +71,14 @@ test("audiobooks and anything that isn't a Plex track are not reported", () => {
   np.recordHeartbeat(session, hb({ player: "car-xyz789", id: "../../x" }))
   expect(sent).toHaveLength(0)
 })
+
+test("Plex sees one device across app launches, not a new one each time", () => {
+  np.recordHeartbeat(session, hb({ player: "launch-one1", device: "phone-dev01" }))
+  np.recordHeartbeat(session, hb({ player: "launch-one1", device: "phone-dev01", state: "stopped" }))
+  np.clearNowPlaying()
+  np.recordHeartbeat(session, hb({ player: "launch-two2", device: "phone-dev01" }))
+  const ids = new Set(sent.map((s) => s.headers["X-Plex-Client-Identifier"]))
+  expect(ids.size).toBe(1)
+  np.recordHeartbeat(session, hb({ player: "other-tab3", device: "laptop-dev2" }))
+  expect(new Set(sent.map((s) => s.headers["X-Plex-Client-Identifier"])).size).toBe(2)
+})

@@ -19,6 +19,21 @@ const playerId = (() => {
   }
 })()
 
+/**
+ * One id per device (browser or installed app), kept across launches. Plex knows each
+ * player by this, so it's one device in Plex rather than a "new device" every launch.
+ */
+const deviceId = (() => {
+  try {
+    const k = 'llamaamp-device-id'
+    let id = localStorage.getItem(k)
+    if (!id) { id = crypto.randomUUID().replace(/-/g, '').slice(0, 20); localStorage.setItem(k, id) }
+    return id
+  } catch {
+    return playerId
+  }
+})()
+
 const installed = () => matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
 
 let lastSent = 0
@@ -30,16 +45,16 @@ function send(state: 'playing' | 'paused' | 'stopped', keepalive = false) {
   if (state !== 'stopped' && (!cur || !engine.hasPlayed)) return
   const body =
     state === 'stopped' || !cur
-      ? { player: playerId, state: 'stopped' }
+      ? { player: playerId, device: deviceId, state: 'stopped' }
       : s.book
         ? {
-            player: playerId, state, mode: 'book', id: s.book.book.id,
+            player: playerId, device: deviceId, state, mode: 'book', id: s.book.book.id,
             title: s.book.book.title, subtitle: s.book.book.author,
             position: bookPosition(), duration: s.book.duration, thumb: s.book.book.thumb,
             client: installed() ? 'LlamaAmp app' : 'LlamaAmp web',
           }
         : {
-            player: playerId, state, mode: 'music', id: cur.id,
+            player: playerId, device: deviceId, state, mode: 'music', id: cur.id,
             title: cur.title, subtitle: cur.artist,
             position: engine.positionMs, duration: cur.duration, thumb: cur.thumb,
             client: installed() ? 'LlamaAmp app' : 'LlamaAmp web',
