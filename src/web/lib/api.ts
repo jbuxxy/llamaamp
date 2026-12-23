@@ -64,7 +64,7 @@ export const Api = {
   me: () => api<Me>('/auth/me'),
   startPlex: (sameTab: boolean) => post<{ authAppUrl: string }>(`/auth/plex/start${sameTab ? '?sameTab=1' : ''}`),
   pollPlex: () => api<{ status: 'pending' | 'complete' }>('/auth/plex/poll'),
-  linkPlex: () => post<{ code: string; expiresIn: number }>('/auth/plex/link'),
+  linkPlex: () => post<{ code: string; qrUrl: string; expiresIn: number }>('/auth/plex/link'),
   logout: () => post('/auth/logout'),
   libraryCounts: () => api<Record<string, number>>('/auth/library-counts'),
   setLibraries: (sectionId: string | null, bookSectionId: string | null) => post('/auth/libraries', { sectionId, bookSectionId }),

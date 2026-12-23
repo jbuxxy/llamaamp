@@ -4,7 +4,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { shuffled, spaceArtists } from '../shared/queue'
 import type { Genre, Me, Track } from '../shared/types'
 import { env } from './env'
-import { authAppUrl, checkPin, createPin, getAccount, resolveServer } from './plex-auth'
+import { authAppUrl, checkPins, createPin, getAccount, resolveServer } from './plex-auth'
 import { loudnessOf, Plex, PlexError, type Raw, toAlbum, toArtist, toPlaylist, toTrack } from './plex'
 import { bindServer, refreshPerson, getRoom, restoreRooms, roomSeeds, hostOnline, listRooms, onClose, onMessage, onOpen, publishGuestList, roomNames, roomState, type SocketData } from './rooms'
 import { allowAttempt, cleanName, createGuest, dropGuest, GUEST_COOKIE, GUEST_TTL_MS, type GuestPass, getGuest, initGuests } from './guests'
@@ -63,34 +63,34 @@ app.get('/api/health', (c) => c.json({ ok: true, rooms: listRooms().length }))
 nowPlayingPublicRoutes(app)
 
 // ---------- Plex OAuth (PIN) ----------
+/** Sign-ins this browser has open: the button's, the typed code's and the QR code's. Whichever is used first counts. */
+const openPins = (c: Context) => (getCookie(c, PIN_COOKIE) ?? '').split('.').map(Number).filter((n) => Number.isSafeInteger(n) && n > 0)
+function addPins(c: Context, ...ids: number[]) {
+  setCookie(c, PIN_COOKIE, [...openPins(c), ...ids].slice(-3).join('.'), { httpOnly: true, secure: secureCookies, sameSite: 'Lax', path: '/api/auth', maxAge: 600 })
+}
+
 app.post('/api/auth/plex/start', async (c) => {
   const pin = await createPin()
-  setCookie(c, PIN_COOKIE, String(pin.id), {
-    httpOnly: true,
-    secure: secureCookies,
-    sameSite: 'Lax',
-    path: '/api/auth',
-    maxAge: 600,
-  })
+  addPins(c, pin.id)
   const sameTab = c.req.query('sameTab') === '1'
   const forward = `${originOf(c)}/?${sameTab ? 'plexAuthReturn' : 'plexAuthWindow'}=1`
   return c.json({ authAppUrl: authAppUrl(pin.code, forward) })
 })
 
-// The car (no keyboard, no popups): a 4-character code to enter at plex.tv/link on a phone;
+// No typing here: a phone scans the QR code, or enters the 4-character code at plex.tv/link;
 // the page then polls /poll like the button does.
 app.post('/api/auth/plex/link', async (c) => {
-  const pin = await createPin(false)
-  setCookie(c, PIN_COOKIE, String(pin.id), { httpOnly: true, secure: secureCookies, sameSite: 'Lax', path: '/api/auth', maxAge: 600 })
-  return c.json({ code: pin.code, expiresIn: 600 })
+  const [pin, scan] = await Promise.all([createPin(false), createPin()])
+  addPins(c, pin.id, scan.id)
+  return c.json({ code: pin.code, qrUrl: authAppUrl(scan.code), expiresIn: 600 })
 })
 
 app.get('/api/auth/plex/poll', async (c) => {
-  const pinId = getCookie(c, PIN_COOKIE)
-  if (!pinId) return c.json({ error: 'No Plex sign-in in progress' }, 400)
+  const pins = openPins(c)
+  if (!pins.length) return c.json({ error: 'No Plex sign-in in progress' }, 400)
   let identity: string | null
   try {
-    identity = await checkPin(Number(pinId))
+    identity = await checkPins(pins)
   } catch {
     return c.json({ error: 'Could not reach Plex' }, 502)
   }

@@ -8,6 +8,7 @@ import { consumeQueryFlag, pollLogin, startLogin, takeReturnPath } from '../lib/
 import { AmbientGlow } from './Ambient'
 import { DjLlama } from './ReadingLlama'
 import { GuestGate } from './GuestJoin'
+import { QrCode } from './Room'
 import { Spinner } from './ui'
 import { createContext, useContext } from 'react'
 
@@ -33,12 +34,10 @@ function Logo({ className }: { className?: string }) {
   )
 }
 
-// A phone signs in with the Plex button; anything else also gets the code card (as CoDrive).
-const IS_PHONE = /iPhone|iPod|Android.*Mobile|Mobile.*Firefox|Windows Phone/i.test(navigator.userAgent)
-
-/** No keyboard: a plex.tv/link code, shown at once, renewed when it runs out, polled until a phone enters it. */
+/** No typing: a QR code to scan, or a plex.tv/link code, shown at once, renewed when it runs out, polled until a phone enters it. */
 function LinkCard({ onDone }: { onDone: () => void }) {
   const [code, setCode] = useState<string | null>(null)
+  const [qrUrl, setQrUrl] = useState<string | null>(null)
   const [left, setLeft] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [round, setRound] = useState(0)
@@ -52,6 +51,7 @@ function LinkCard({ onDone }: { onDone: () => void }) {
       (r) => {
         if (!live) return
         setCode(r.code)
+        setQrUrl(r.qrUrl)
         const until = Date.now() + r.expiresIn * 1000
         const step = () => {
           const ms = Math.max(0, until - Date.now())
@@ -74,7 +74,11 @@ function LinkCard({ onDone }: { onDone: () => void }) {
         }
         poll = setTimeout(check, 2000)
       },
-      () => live && setCode(null),
+      () => {
+        if (!live) return
+        setCode(null)
+        setQrUrl(null)
+      },
     )
     return () => {
       live = false
@@ -88,12 +92,14 @@ function LinkCard({ onDone }: { onDone: () => void }) {
     <aside aria-label="Sign in with your phone" className="relative z-10 flex w-full max-w-sm flex-col items-center rounded-3xl border border-line bg-surface/80 p-6 text-center backdrop-blur">
       <span className="font-display text-sm tracking-[0.2em] text-brand">NO KEYBOARD</span>
       <h2 className="font-display mt-1 text-3xl">Sign In with Your Phone</h2>
-      <p className="mt-3 text-fg-2">On your phone, go to</p>
-      <p className="text-2xl font-bold">plex.tv/link</p>
-      <p className="mt-1 text-fg-2">and enter</p>
+      <p className="mb-3 mt-2 text-fg-2">Scan this with its camera</p>
+      {qrUrl ? <QrCode text={qrUrl} size={208} label="QR code that opens Plex sign-in on your phone" /> : <div className="size-52" />}
+      <p className="mt-4 text-fg-2">
+        Or go to <b className="text-fg">plex.tv/link</b> and enter
+      </p>
       <div className="font-display mt-3 flex gap-2">
         {(code || '····').split('').map((ch, i) => (
-          <span key={i} className="grid h-20 w-16 place-items-center rounded-2xl border border-line bg-canvas text-5xl text-[#E5A00D]">{ch}</span>
+          <span key={i} className="grid h-14 w-12 place-items-center rounded-xl border border-line bg-canvas text-4xl text-[#E5A00D]">{ch}</span>
         ))}
       </div>
       {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
@@ -186,7 +192,7 @@ function Login({ onDone, onJoinCode }: { onDone: () => void; onJoinCode?: (code:
           </form>
         )}
       </div>
-      {!IS_PHONE && <LinkCard onDone={onDone} />}
+      <LinkCard onDone={onDone} />
     </div>
   )
 }

@@ -10,12 +10,12 @@ import { toast } from '../store/toast'
 import { SaveJukeboxButton } from './Playlists'
 import { cx, JukeboxIcon } from './ui'
 
-export function QrCode({ text, size = 220, className }: { text: string; size?: number; className?: string }) {
+export function QrCode({ text, size = 220, className, label }: { text: string; size?: number; className?: string; label?: string }) {
   const [src, setSrc] = useState('')
   useEffect(() => {
     void QRCode.toDataURL(text, { margin: 1, width: size * 2, color: { dark: '#090A0B', light: '#FFFFFF' } }).then(setSrc)
   }, [text, size])
-  return src ? <img src={src} alt={`QR code for ${text}`} width={size} height={size} className={cx('rounded-2xl bg-white p-2', className)} /> : <div style={{ width: size, height: size }} />
+  return src ? <img src={src} alt={label ?? `QR code for ${text}`} width={size} height={size} className={cx('rounded-2xl bg-white p-2', className)} /> : <div style={{ width: size, height: size }} />
 }
 
 /** Two-tap buttons: the first tap arms it for a few seconds, so a stray tap does nothing. */

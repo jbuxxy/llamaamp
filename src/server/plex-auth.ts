@@ -29,12 +29,13 @@ export async function createPin(strong = true): Promise<{ id: number; code: stri
   return { id: d.id, code: d.code }
 }
 
-export function authAppUrl(code: string, forwardUrl: string): string {
+/** forwardUrl: where Plex sends the browser afterwards; left out for a phone that scanned the QR code. */
+export function authAppUrl(code: string, forwardUrl?: string): string {
   const p = new URLSearchParams({
     clientID: PLEX_CLIENT_ID,
     code,
     'context[device][product]': PLEX_PRODUCT,
-    forwardUrl,
+    ...(forwardUrl ? { forwardUrl } : {}),
   })
   return `https://app.plex.tv/auth#?${p.toString()}`
 }
@@ -47,6 +48,14 @@ export async function checkPin(id: number): Promise<string | null> {
   if (!res.ok) throw new Error(`Plex pin check failed: ${res.status}`)
   const d = (await res.json()) as { authToken: string | null }
   return d.authToken || null
+}
+
+/** The first of these pins someone has signed in with. A pin that has run out doesn't spoil the others. */
+export async function checkPins(ids: number[], check = checkPin): Promise<string | null> {
+  const all = await Promise.allSettled(ids.map((id) => check(id)))
+  for (const r of all) if (r.status === 'fulfilled' && r.value) return r.value
+  if (!all.some((r) => r.status === 'fulfilled')) throw new Error('No pin could be checked')
+  return null
 }
 
 interface PlexAccount {
