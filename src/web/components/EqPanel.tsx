@@ -327,7 +327,10 @@ export function EqPanel({ onClose, inline = false }: { onClose?: () => void; inl
           </div>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm text-fg-2">Loudness Levelling</span>
+          <div className="min-w-0">
+            <div className="text-sm text-fg-2">Loudness Levelling</div>
+            <div className="text-xs text-fg-3">Every song at Spotify's level, so the two sound the same in the car.</div>
+          </div>
           <Segmented<Normalization>
             value={normalization}
             onChange={(v) => set({ normalization: v })}

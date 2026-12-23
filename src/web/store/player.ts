@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { levelGain } from '@/shared/level'
 import { reorderUpcoming, resolveNext, shuffledOrder, type SandwichNext, upcomingFromPlaylist, upcomingPos } from '@/shared/queue'
 import type { BookDetail, QueueItem, QueueRequest, RoomControl, SkipTarget, Track } from '@/shared/types'
 import { engine } from '../audio/engine'
@@ -389,7 +390,7 @@ async function topUpDj() {
   }
 }
 
-// ---------- ReplayGain / loudness normalisation ----------
+// ---------- loudness levelling (Spotify's level: see shared/level.ts) ----------
 const gainCache = new Map<string, { gain?: number; albumGain?: number; peak?: number }>()
 async function gainFor(item: QueueItem): Promise<number> {
   const mode = useSettings.getState().normalization
@@ -399,11 +400,7 @@ async function gainFor(item: QueueItem): Promise<number> {
     g = await Api.track(item.id).catch(() => ({}))
     gainCache.set(item.id, g)
   }
-  const db = mode === 'album' ? (g.albumGain ?? g.gain) : g.gain
-  if (db === undefined) return 1
-  let lin = 10 ** (db / 20)
-  if (g.peak && g.peak > 0) lin = Math.min(lin, 1 / g.peak) // never clip
-  return Math.max(0.05, Math.min(lin, 4))
+  return levelGain(mode === 'album' ? (g.albumGain ?? g.gain) : g.gain, g.peak)
 }
 
 // ---------- wire the engine to the store ----------
