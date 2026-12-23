@@ -9,8 +9,10 @@
 // The player's now-playing heartbeat (src/server/nowplaying.ts: on play, pause, a new
 // track, every 15 s while playing, and "stopped" when the app goes away) is forwarded
 // here as a timeline report. Plex marks the song played itself once it passes 90%.
-// Music only; audiobooks come from Audiobookshelf. Best effort: Plex being slow or down
-// never affects playback.
+// Audiobooks report the file playing (a Plex track) and the position within it, so each
+// file of a book is its own entry in Plex's history, the way songs are. Books that only
+// exist in Audiobookshelf have no Plex id and aren't reported. Best effort: Plex being
+// slow or down never affects playback.
 import { plexHeaders } from './plex-auth'
 
 export interface TimelineConn {

@@ -51,6 +51,8 @@ function send(state: 'playing' | 'paused' | 'stopped', keepalive = false) {
             player: playerId, device: deviceId, state, mode: 'book', id: s.book.book.id,
             title: s.book.book.title, subtitle: s.book.book.author,
             position: bookPosition(), duration: s.book.duration, thumb: s.book.book.thumb,
+            // The file playing, so Plex logs the listen like its own players do.
+            part: { id: cur.id, position: engine.positionMs, duration: cur.duration },
             client: installed() ? 'LlamaAmp app' : 'LlamaAmp web',
           }
         : {

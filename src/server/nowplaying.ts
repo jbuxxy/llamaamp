@@ -40,6 +40,8 @@ export interface Heartbeat {
   client?: string
   /** Stable per device across launches (the player id is per tab / app launch). */
   device?: string
+  /** Audiobooks: the file playing (a Plex track) and the position within it, for Plex's timeline. */
+  part?: { id: string; position: number; duration: number }
 }
 
 interface Live {
@@ -59,6 +61,8 @@ interface Live {
   device: string | null
   ip: string | null
   thumb: string | null
+  /** Audiobooks: the Plex track (file) playing, ms into that file. */
+  part: { id: string; position: number; duration: number } | null
   plex: { serverUrl: string; token: string; sectionId: string | null }
 }
 
@@ -86,17 +90,23 @@ export function deviceName(ua: string): string | null {
   return null
 }
 
-/** Forwards a music player's state to Plex, so the play lands in Plex's history (src/server/plex-timeline.ts). */
-function timeline(l: Live, state: 'playing' | 'paused' | 'stopped', position = l.position) {
-  if (l.mode !== 'music') return
-  reportTimeline(l.plex, { key: l.plexClient, client: l.client, device: l.device }, { id: l.id, state, position, duration: l.duration })
+/**
+ * Forwards a player's state to Plex, so the play lands in Plex's history (src/server/plex-timeline.ts).
+ * Music reports the song; an audiobook reports the file playing, as Plex's own players do.
+ * With `now`, the position is where it got to by then (for "stopped" reports).
+ */
+function timeline(l: Live, state: 'playing' | 'paused' | 'stopped', now?: number) {
+  const t = l.mode === 'music' ? { id: l.id, position: l.position, duration: l.duration } : l.part
+  if (!t) return
+  const position = now === undefined ? t.position : positionNow({ state: l.state, position: t.position, duration: t.duration, at: l.at }, now)
+  reportTimeline(l.plex, { key: l.plexClient, client: l.client, device: l.device }, { id: t.id, state, position, duration: t.duration })
 }
 
 function prune(now = Date.now()) {
   for (const [k, l] of live) {
     if (now - l.at > (l.state === 'playing' ? PLAYING_STALE_MS : PAUSED_KEEP_MS)) {
       // A player that went away mid-song (closed tab, lost signal) still ends its play in Plex.
-      timeline(l, 'stopped', positionNow(l, now))
+      timeline(l, 'stopped', now)
       live.delete(k)
     }
   }
@@ -137,7 +147,7 @@ export function recordHeartbeat(session: Pick<Session, 'accountId' | 'username' 
   const prev = live.get(key)
   if (hb.state === 'stopped') {
     if (!prev) return false
-    timeline(prev, 'stopped', positionNow(prev))
+    timeline(prev, 'stopped', Date.now())
     live.delete(key)
     notify()
     return true
@@ -151,6 +161,8 @@ export function recordHeartbeat(session: Pick<Session, 'accountId' | 'username' 
   const plexClient = /^[A-Za-z0-9_-]{6,40}$/.test(device)
     ? createHash('sha256').update(`${session.accountId}|device|${device}`).digest('hex').slice(0, 16)
     : key
+  const partId = hb.mode === 'book' && hb.part ? str(hb.part.id, 40) : ''
+  const part = partId ? { id: partId, position: num(hb.part?.position), duration: num(hb.part?.duration) } : null
   const next: Live = {
     key,
     plexClient,
@@ -167,11 +179,12 @@ export function recordHeartbeat(session: Pick<Session, 'accountId' | 'username' 
     device: deviceName(meta.ua ?? ''),
     ip: meta.ip && meta.ip !== 'local' ? meta.ip : null,
     thumb: THUMB_RE.test(thumb) ? thumb : null,
+    part,
     plex: { serverUrl: session.serverUrl, token: session.token, sectionId: session.sectionId },
   }
   live.set(key, next)
-  // A new track ends the last one in Plex where it got to, then starts this one.
-  if (prev && (prev.id !== next.id || prev.mode !== next.mode)) timeline(prev, 'stopped', positionNow(prev))
+  // A new track (or the next file of a book) ends the last one in Plex where it got to, then starts this one.
+  if (prev && (prev.id !== next.id || prev.mode !== next.mode || prev.part?.id !== next.part?.id)) timeline(prev, 'stopped', Date.now())
   timeline(next, next.state)
   const changed = !prev || prev.state !== next.state || prev.id !== next.id || prev.title !== next.title
   if (changed) notify()

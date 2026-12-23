@@ -66,8 +66,24 @@ test("stopping, or going away mid-song, ends the play in Plex", () => {
   expect(sent[1]!.url.searchParams.get("time")).toBe("400000") // capped at the end
 })
 
-test("audiobooks and anything that isn't a Plex track are not reported", () => {
-  np.recordHeartbeat(session, hb({ mode: "book", id: "b1", title: "The Long Field" }))
+test("audiobooks report the file playing and the position within it", () => {
+  const book = (part: Record<string, unknown>, over: Record<string, unknown> = {}) =>
+    hb({ mode: "book", id: "500", title: "The Long Field", position: 5_000_000, duration: 36_000_000, part, ...over })
+  np.recordHeartbeat(session, book({ id: "501", position: 1_200_000, duration: 3_600_000 }))
+  np.recordHeartbeat(session, book({ id: "501", position: 1_215_000, duration: 3_600_000 }, { state: "paused" }))
+  // The next file ends the last one where it got to.
+  np.recordHeartbeat(session, book({ id: "502", position: 0, duration: 3_000_000 }))
+  expect(states()).toEqual(["501:playing", "501:paused", "501:stopped", "502:playing"])
+  expect(sent[1]!.url.searchParams.get("time")).toBe("1215000")
+  expect(sent[1]!.url.searchParams.get("duration")).toBe("3600000")
+  expect(sent[2]!.url.searchParams.get("time")).toBe("1215000") // paused: didn't move on
+  np.recordHeartbeat(session, book({ id: "502", position: 10_000, duration: 3_000_000 }, { state: "stopped" }))
+  expect(states().at(-1)).toBe("502:stopped")
+})
+
+test("books without a Plex file, and anything that isn't a Plex track, are not reported", () => {
+  np.recordHeartbeat(session, hb({ mode: "book", id: "500", title: "The Long Field" }))
+  np.recordHeartbeat(session, hb({ player: "abs-only01", mode: "book", id: "li_abc", title: "X", part: { id: "li_abc-1", position: 0, duration: 1 } }))
   np.recordHeartbeat(session, hb({ player: "car-xyz789", id: "../../x" }))
   expect(sent).toHaveLength(0)
 })
