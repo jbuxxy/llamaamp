@@ -59,6 +59,11 @@ app.use('/api/*', async (c, next) => {
 })
 
 app.get('/api/health', (c) => c.json({ ok: true, rooms: listRooms().length }))
+/** The web build being served, for open pages to notice a new one (web/lib/autoUpdate) */
+app.get('/api/version', async (c) => {
+  c.header('Cache-Control', 'no-store')
+  return c.json({ build: (await indexShell())?.build ?? '' })
+})
 // Before the session gate: the now-playing feed has its own key
 nowPlayingPublicRoutes(app)
 
@@ -180,7 +185,7 @@ function guestAllowed(c: Context, g: GuestPass): boolean {
 // ---------- session gate ----------
 app.use('/api/*', async (c, next) => {
   const p = c.req.path
-  if (p === '/api/health' || p.startsWith('/api/auth/plex/') || p.startsWith('/api/guest/')) return next()
+  if (p === '/api/health' || p === '/api/version' || p.startsWith('/api/auth/plex/') || p.startsWith('/api/guest/')) return next()
   const session = getSession(getCookie(c, SESSION_COOKIE))
   if (!session) {
     const g = getGuest(getCookie(c, GUEST_COOKIE))
@@ -790,12 +795,15 @@ app.get('*', async (c) => {
 })
 
 /** index.html is read once (it only changes on deploy) along with a CSP that allows its inline theme script by hash. */
-let shellCache: { html: string; csp: string } | null = null
+let shellCache: { html: string; csp: string; build: string } | null = null
 async function indexShell() {
   if (shellCache) return shellCache
   const f = Bun.file(join(webRoot, 'index.html'))
   if (!(await f.exists())) return null
-  const html = await f.text()
+  const source = await f.text()
+  // Names every build file by its hash, so it changes with any of them
+  const build = new Bun.CryptoHasher('sha256').update(source).digest('hex').slice(0, 12)
+  const html = source.replace('</head>', `<meta name="llamaamp-build" content="${build}" /></head>`)
   const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
     (m) => `'sha256-${new Bun.CryptoHasher('sha256').update(m[1]).digest('base64')}'`,
   )
@@ -815,7 +823,7 @@ async function indexShell() {
     "form-action 'self'",
     "frame-ancestors 'self'",
   ].join('; ')
-  shellCache = { html, csp }
+  shellCache = { html, csp, build }
   return shellCache
 }
 

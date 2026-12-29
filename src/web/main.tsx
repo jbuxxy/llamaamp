@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { watchForUpdates } from './lib/autoUpdate'
 import './styles.css'
 
 createRoot(document.getElementById('root') as HTMLElement).render(
@@ -11,6 +12,8 @@ createRoot(document.getElementById('root') as HTMLElement).render(
     </ErrorBoundary>
   </StrictMode>,
 )
+
+watchForUpdates()
 
 // Links opened while the installed app is already running (manifest launch_handler:
 // focus-existing) arrive here instead of reloading the window, so playback keeps going:
